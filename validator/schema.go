@@ -859,7 +859,7 @@ func validateEnumDefaultLiterals(schema *Schema, typ *Type, value *Value) *gqler
 	if def == nil {
 		return nil
 	}
-	if def.Kind == Enum && (value.Kind == StringValue || value.Kind == BlockValue) {
+	if def.Kind == Enum && value.Kind != EnumValue {
 		return gqlerror.ErrorPosf(
 			value.Position,
 			`Enum "%s" cannot represent non-enum value: %s.`,
