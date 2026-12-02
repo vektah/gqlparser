@@ -690,3 +690,45 @@ func TestRemoveRule(t *testing.T) {
 	// no error
 	validator.RemoveRule("Rule that should no longer exist")
 }
+
+func TestOneOfNullFieldReportsProvidedField(t *testing.T) {
+	s := gqlparser.MustLoadSchema(&ast.Source{
+		Name: "schema.graphqls",
+		Input: `
+input OneOfInput @oneOf {
+  stringField: String
+  intField: Int
+}
+
+type Query {
+  test(input: OneOfInput): String
+}
+`,
+	})
+
+	cases := map[string]struct {
+		query   string
+		message string
+	}{
+		"first declared field": {
+			query:   "{ test(input: { stringField: null }) }",
+			message: `Field "OneOfInput.stringField" must be non-null.`,
+		},
+		"later declared field": {
+			query:   "{ test(input: { intField: null }) }",
+			message: `Field "OneOfInput.intField" must be non-null.`,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			q, err := parser.ParseQuery(&ast.Source{Name: "q", Input: tc.query})
+			require.NoError(t, err)
+
+			errs := validator.ValidateWithRules(s, q, rules.NewRules(rules.ValuesOfCorrectTypeRule))
+			require.Len(t, errs, 1)
+			require.Equal(t, tc.message, errs[0].Message)
+			// The error points at the object value's "{", not the null literal.
+			require.Equal(t, []gqlerror.Location{{Line: 1, Column: 15}}, errs[0].Locations)
+		})
+	}
+}
