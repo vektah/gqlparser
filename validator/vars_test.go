@@ -121,7 +121,7 @@ func TestValidateVars(t *testing.T) {
 				},
 			)
 			require.NoError(t, gerr)
-			require.Equal(t, map[string]*string{"name": &name}, vars["var"])
+			require.Equal(t, map[string]any{"name": "foobar"}, vars["var"])
 		})
 
 		t.Run("null object field", func(t *testing.T) {
@@ -346,7 +346,7 @@ func TestValidateVars(t *testing.T) {
 				},
 			)
 			require.NoError(t, gerr)
-			require.EqualValues(t, []map[string]any{{"name": "hello"}}, vars["var"])
+			require.Equal(t, []any{map[string]any{"name": "hello"}}, vars["var"])
 		})
 
 		t.Run("non-null int value should be coerced to an array", func(t *testing.T) {
@@ -360,7 +360,7 @@ func TestValidateVars(t *testing.T) {
 				},
 			)
 			require.NoError(t, gerr)
-			expected := []int{5}
+			expected := []any{5}
 			require.EqualValues(t, expected, vars["var"])
 		})
 
@@ -378,7 +378,7 @@ func TestValidateVars(t *testing.T) {
 				},
 			)
 			require.NoError(t, gerr)
-			expected := []map[string]any{{"and": []int{5}}}
+			expected := []any{map[string]any{"and": []any{5}}}
 			require.EqualValues(t, expected, vars["var"])
 		})
 
@@ -726,7 +726,8 @@ func TestValidateVars(t *testing.T) {
 		})
 
 		t.Run("Typed float list -> ID", func(t *testing.T) {
-			// A []float64 cannot hold the coerced int64, so the element is kept.
+			// The result is a new []any, so it holds the coerced int64 that the
+			// caller's []float64 could not.
 			//nolint:staticcheck
 			q := gqlparser.MustLoadQuery(schema, `query($v: [ID!]) { idArrayArg(i: $v) }`)
 			vars, gerr := validator.VariableValues(
@@ -737,7 +738,7 @@ func TestValidateVars(t *testing.T) {
 				},
 			)
 			require.NoError(t, gerr)
-			require.Equal(t, []float64{4}, vars["v"])
+			require.Equal(t, []any{int64(4)}, vars["v"])
 		})
 	})
 
@@ -1127,7 +1128,7 @@ func TestValidateVarsWithRules(t *testing.T) {
 				},
 			)
 			require.NoError(t, gerr)
-			require.EqualValues(t, []map[string]any{{"name": "hello"}}, vars["var"])
+			require.Equal(t, []any{map[string]any{"name": "hello"}}, vars["var"])
 		})
 
 		t.Run("non-null int value should be coerced to an array", func(t *testing.T) {
@@ -1144,7 +1145,7 @@ func TestValidateVarsWithRules(t *testing.T) {
 				},
 			)
 			require.NoError(t, gerr)
-			expected := []int{5}
+			expected := []any{5}
 			require.EqualValues(t, expected, vars["var"])
 		})
 
@@ -1162,7 +1163,7 @@ func TestValidateVarsWithRules(t *testing.T) {
 				},
 			)
 			require.NoError(t, gerr)
-			expected := []map[string]any{{"and": []int{5}}}
+			expected := []any{map[string]any{"and": []any{5}}}
 			require.EqualValues(t, expected, vars["var"])
 		})
 
