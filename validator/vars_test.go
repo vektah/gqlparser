@@ -281,6 +281,54 @@ func TestValidateVars(t *testing.T) {
 			)
 			require.EqualError(t, gerr, "input: variable.var.enum B is not a valid Enum")
 		})
+
+		t.Run("enum value with different case input object", func(t *testing.T) {
+			//nolint:staticcheck
+			q := gqlparser.MustLoadQuery(
+				schema,
+				`query foo($var: InputType!) { structArg(i: $var) }`,
+			)
+			_, gerr := validator.VariableValues(
+				schema,
+				q.Operations.ForName(""),
+				map[string]any{
+					"var": map[string]any{
+						"name": "foobar",
+						"enum": "a",
+					},
+				},
+			)
+			require.EqualError(t, gerr, "input: variable.var.enum a is not a valid Enum")
+		})
+
+		t.Run("non-string enum value input object", func(t *testing.T) {
+			cases := map[string]any{
+				"int":         1,
+				"int64":       int64(1),
+				"float64":     1.0,
+				"json.Number": json.Number("1"),
+			}
+			for name, enumVal := range cases {
+				t.Run(name, func(t *testing.T) {
+					//nolint:staticcheck
+					q := gqlparser.MustLoadQuery(
+						schema,
+						`query foo($var: InputType!) { structArg(i: $var) }`,
+					)
+					_, gerr := validator.VariableValues(
+						schema,
+						q.Operations.ForName(""),
+						map[string]any{
+							"var": map[string]any{
+								"name": "foobar",
+								"enum": enumVal,
+							},
+						},
+					)
+					require.EqualError(t, gerr, "input: variable.var.enum enums must be strings")
+				})
+			}
+		})
 	})
 
 	t.Run("array", func(t *testing.T) {
@@ -1013,6 +1061,54 @@ func TestValidateVarsWithRules(t *testing.T) {
 				},
 			)
 			require.EqualError(t, gerr, "input: variable.var.enum B is not a valid Enum")
+		})
+
+		t.Run("enum value with different case input object", func(t *testing.T) {
+			q := gqlparser.MustLoadQueryWithRules(
+				schema,
+				`query foo($var: InputType!) { structArg(i: $var) }`,
+				nil,
+			)
+			_, gerr := validator.VariableValues(
+				schema,
+				q.Operations.ForName(""),
+				map[string]any{
+					"var": map[string]any{
+						"name": "foobar",
+						"enum": "a",
+					},
+				},
+			)
+			require.EqualError(t, gerr, "input: variable.var.enum a is not a valid Enum")
+		})
+
+		t.Run("non-string enum value input object", func(t *testing.T) {
+			cases := map[string]any{
+				"int":         1,
+				"int64":       int64(1),
+				"float64":     1.0,
+				"json.Number": json.Number("1"),
+			}
+			for name, enumVal := range cases {
+				t.Run(name, func(t *testing.T) {
+					q := gqlparser.MustLoadQueryWithRules(
+						schema,
+						`query foo($var: InputType!) { structArg(i: $var) }`,
+						nil,
+					)
+					_, gerr := validator.VariableValues(
+						schema,
+						q.Operations.ForName(""),
+						map[string]any{
+							"var": map[string]any{
+								"name": "foobar",
+								"enum": enumVal,
+							},
+						},
+					)
+					require.EqualError(t, gerr, "input: variable.var.enum enums must be strings")
+				})
+			}
 		})
 	})
 
