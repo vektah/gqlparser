@@ -215,6 +215,63 @@ interfaces:
       message: 'For Bar to implement BarInterface the field id must have type ID!.'
       locations: [{line: 2, column: 5}]
 
+  - name: object field must not be deprecated unless interface field is
+    input: |
+      interface Node {
+          id: ID!
+      }
+
+      type Item implements Node {
+          id: ID! @deprecated
+      }
+    error:
+      message: 'Field Item.id is deprecated, but interface field Node.id is not.'
+      locations: [{line: 6, column: 5}]
+
+  - name: interface field must not be deprecated unless implemented interface field is
+    input: |
+      interface Node {
+          id: ID!
+      }
+
+      interface Child implements Node {
+          id: ID! @deprecated
+      }
+    error:
+      message: 'Field Child.id is deprecated, but interface field Node.id is not.'
+      locations: [{line: 6, column: 5}]
+
+  - name: field may be deprecated with a different reason when interface field is deprecated
+    input: |
+      interface Node {
+          id: ID! @deprecated
+      }
+
+      type Item implements Node {
+          id: ID! @deprecated(reason: "Use key.")
+      }
+
+  - name: field may stay active when interface field is deprecated
+    input: |
+      interface Node {
+          id: ID! @deprecated
+      }
+
+      type Item implements Node {
+          id: ID!
+      }
+
+  - name: field not on interface may be deprecated
+    input: |
+      interface Node {
+          id: ID!
+      }
+
+      type Item implements Node {
+          id: ID!
+          oldId: ID @deprecated
+      }
+
   - name: must have all required arguments
     input: |
       type Bar implements BarInterface {
