@@ -215,3 +215,79 @@ type Query {
 		})
 	}
 }
+
+func TestVariableValuesReturnsNewValues(t *testing.T) {
+	schema := gqlparser.MustLoadSchema(&ast.Source{Input: `
+scalar JSON
+input Filter { xs: [[String]], label: String }
+type Query {
+  string(value: String): Int
+  strings(value: [[String]]): Int
+  id(value: [ID]): Int
+  ids(value: [[ID]]): Int
+  input(value: Filter): Int
+  json(value: JSON): Int
+}
+`})
+	value := "a"
+	tests := []struct {
+		name, definition, field string
+		// input builds the variable's value. It is called twice, so the value
+		// passed in can be compared with a fresh one afterwards.
+		input func() any
+		want  any
+	}{
+		{
+			name: "null in a widened typed list", definition: "$v: [[String]]", field: "strings",
+			input: func() any { return []*string{nil, &value} },
+			want:  []any{nil, []any{"a"}},
+		},
+		{
+			name: "typed nil variable", definition: "$v: String", field: "string",
+			input: func() any { return (*string)(nil) },
+			want:  nil,
+		},
+		{
+			name: "float ID wrapped in a list", definition: "$v: [ID]", field: "id",
+			input: func() any { return float64(4) },
+			want:  []any{int64(4)},
+		},
+		{
+			name: "float IDs in a typed list", definition: "$v: [[ID]]", field: "ids",
+			input: func() any { return []float64{4, 5} },
+			want:  []any{[]any{int64(4)}, []any{int64(5)}},
+		},
+		{
+			name: "float IDs in a JSON list", definition: "$v: [ID]", field: "id",
+			input: func() any { return []any{float64(4)} },
+			want:  []any{int64(4)},
+		},
+		{
+			name: "typed input map", definition: "$v: Filter", field: "input",
+			input: func() any { return map[string]*string{"xs": &value, "label": nil} },
+			want:  map[string]any{"xs": []any{[]any{"a"}}, "label": nil},
+		},
+		{
+			name: "JSON input object", definition: "$v: Filter", field: "input",
+			input: func() any { return map[string]any{"xs": []any{"a"}} },
+			want:  map[string]any{"xs": []any{[]any{"a"}}},
+		},
+		{
+			name: "opaque custom scalar", definition: "$v: JSON", field: "json",
+			input: func() any { return []string{"a"} },
+			want:  []string{"a"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			query := gqlparser.MustLoadQueryWithRules(schema,
+				"query("+tt.definition+"){"+tt.field+"(value:$v)}", rules.NewDefaultRules())
+			input := tt.input()
+			variables, err := validator.VariableValues(
+				schema, query.Operations[0], map[string]any{"v": input})
+			require.NoError(t, err)
+			require.Equal(t, map[string]any{"v": tt.want}, variables)
+			require.Equal(t, tt.input(), input, "the caller's value was modified")
+		})
+	}
+}
