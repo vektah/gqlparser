@@ -167,13 +167,7 @@ func (v *varValidator) validateVarType(
 			kind != reflect.String {
 			return val, gqlerror.ErrorPathf(v.path, "enums must be ints or strings")
 		}
-		isValidEnum := false
-		for _, enumVal := range def.EnumValues {
-			if val.String() == enumVal.Name {
-				isValidEnum = true
-			}
-		}
-		if !isValidEnum {
+		if def.EnumValues.ForName(val.String()) == nil {
 			return val, gqlerror.ErrorPathf(v.path, "%s is not a valid %s", val.String(), def.Name)
 		}
 		return val, nil
