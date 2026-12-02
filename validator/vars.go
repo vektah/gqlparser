@@ -162,10 +162,10 @@ func (v *varValidator) validateVarType(
 
 	switch def.Kind {
 	case ast.Enum:
-		kind := val.Type().Kind()
-		if kind != reflect.Int && kind != reflect.Int32 && kind != reflect.Int64 &&
-			kind != reflect.String {
-			return val, gqlerror.ErrorPathf(v.path, "enums must be ints or strings")
+		// An enum variable is the value's name as a string (spec §3.9).
+		// A json.Number is a JSON number, not a name.
+		if val.Kind() != reflect.String || val.Type() == reflect.TypeFor[json.Number]() {
+			return val, gqlerror.ErrorPathf(v.path, "enums must be strings")
 		}
 		if def.EnumValues.ForName(val.String()) == nil {
 			return val, gqlerror.ErrorPathf(v.path, "%s is not a valid %s", val.String(), def.Name)
