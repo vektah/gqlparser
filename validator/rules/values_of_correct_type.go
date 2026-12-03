@@ -68,22 +68,11 @@ func ruleFuncValuesOfCorrectType(observers *Events, addError AddErrFunc, disable
 		case ast.StringValue, ast.BlockValue:
 			if value.Definition.Kind == ast.Enum {
 				if disableSuggestion {
-					addError(
-						Message(
-							`Enum "%s" cannot represent non-enum value: %s.`,
-							value.ExpectedType.String(),
-							value.String(),
-						),
-						At(value.Position),
-					)
+					unexpectedTypeMessage(addError, value)
 				} else {
 					rawValStr := fmt.Sprint(rawVal)
 					addError(
-						Message(
-							`Enum "%s" cannot represent non-enum value: %s.`,
-							value.ExpectedType.String(),
-							value.String(),
-						),
+						unexpectedTypeMessageOnly(value),
 						SuggestListQuoted("Did you mean the enum value", rawValStr, possibleEnums),
 						At(value.Position),
 					)
@@ -117,7 +106,7 @@ func ruleFuncValuesOfCorrectType(observers *Events, addError AddErrFunc, disable
 						Message(
 							`Value "%s" does not exist in "%s" enum.`,
 							value.String(),
-							value.ExpectedType.String(),
+							value.Definition.Name,
 						),
 						At(value.Position),
 					)
@@ -127,7 +116,7 @@ func ruleFuncValuesOfCorrectType(observers *Events, addError AddErrFunc, disable
 						Message(
 							`Value "%s" does not exist in "%s" enum.`,
 							value.String(),
-							value.ExpectedType.String(),
+							value.Definition.Name,
 						),
 						SuggestListQuoted("Did you mean the enum value", rawValStr, possibleEnums),
 						At(value.Position),
@@ -260,8 +249,10 @@ func unexpectedTypeMessage(addError AddErrFunc, v *ast.Value) {
 }
 
 func unexpectedTypeMessageOnly(v *ast.Value) ErrorOption {
-	switch v.ExpectedType.String() {
-	case "Int", "Int!":
+	// Scalar and enum errors name the named type, as graphql-js does, so a
+	// list or non-null position reads the same as a plain one.
+	switch v.Definition.Name {
+	case "Int":
 		if _, err := strconv.ParseInt(
 			v.Raw,
 			10,
@@ -271,22 +262,19 @@ func unexpectedTypeMessageOnly(v *ast.Value) ErrorOption {
 			return Message(`Int cannot represent non 32-bit signed integer value: %s`, v.String())
 		}
 		return Message(`Int cannot represent non-integer value: %s`, v.String())
-	case "String", "String!", "[String]":
+	case "String":
 		return Message(`String cannot represent a non string value: %s`, v.String())
-	case "Boolean", "Boolean!":
+	case "Boolean":
 		return Message(`Boolean cannot represent a non boolean value: %s`, v.String())
-	case "Float", "Float!":
+	case "Float":
 		return Message(`Float cannot represent non numeric value: %s`, v.String())
-	case "ID", "ID!":
+	case "ID":
 		return Message(`ID cannot represent a non-string and non-integer value: %s`, v.String())
-	// case "Enum":
-	// 		return Message(`Enum "%s" cannot represent non-enum value: %s`, v.ExpectedType.String(),
-	// v.String())
 	default:
 		if v.Definition.Kind == ast.Enum {
 			return Message(
 				`Enum "%s" cannot represent non-enum value: %s.`,
-				v.ExpectedType.String(),
+				v.Definition.Name,
 				v.String(),
 			)
 		}
