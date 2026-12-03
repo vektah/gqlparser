@@ -767,6 +767,141 @@ inputs:
       message: 'There can be only one input field named "x".'
       locations: [{line: 6, column: 32}]
 
+  - name: enum default cannot be a string
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo = "BAR"
+      }
+    error:
+      message: 'Enum "Foo" cannot represent non-enum value: "BAR".'
+      locations: [{line: 3, column: 17}]
+
+  - name: enum default cannot be a block string
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo = """BAR"""
+      }
+    error:
+      message: 'Enum "Foo" cannot represent non-enum value: "BAR".'
+      locations: [{line: 3, column: 19}]
+
+  - name: enum list default cannot contain a string
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        values: [Foo!] = ["BAR"]
+      }
+    error:
+      message: 'Enum "Foo" cannot represent non-enum value: "BAR".'
+      locations: [{line: 3, column: 22}]
+
+  - name: enum list default cannot coerce a string to a list
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        values: [Foo] = "BAR"
+      }
+    error:
+      message: 'Enum "Foo" cannot represent non-enum value: "BAR".'
+      locations: [{line: 3, column: 20}]
+
+  - name: nested enum list default cannot contain a string
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        values: [[Foo]] = [["BAR"]]
+      }
+    error:
+      message: 'Enum "Foo" cannot represent non-enum value: "BAR".'
+      locations: [{line: 3, column: 24}]
+
+  - name: enum default cannot be an integer
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo = 1
+      }
+    error:
+      message: 'Enum "Foo" cannot represent non-enum value: 1.'
+      locations: [{line: 3, column: 16}]
+
+  - name: enum default cannot be a float
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo = 1.5
+      }
+    error:
+      message: 'Enum "Foo" cannot represent non-enum value: 1.5.'
+      locations: [{line: 3, column: 16}]
+
+  - name: enum default cannot be a boolean
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo = true
+      }
+    error:
+      message: 'Enum "Foo" cannot represent non-enum value: true.'
+      locations: [{line: 3, column: 16}]
+
+  - name: enum default cannot be an object
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo = {a: 1}
+      }
+    error:
+      message: 'Enum "Foo" cannot represent non-enum value: {a:1}.'
+      locations: [{line: 3, column: 16}]
+
+  - name: enum default cannot be a list
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo = [BAR]
+      }
+    error:
+      message: 'Enum "Foo" cannot represent non-enum value: [BAR].'
+      locations: [{line: 3, column: 16}]
+
+  - name: enum list default cannot contain an integer
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        values: [Foo] = [1]
+      }
+    error:
+      message: 'Enum "Foo" cannot represent non-enum value: 1.'
+      locations: [{line: 3, column: 20}]
+
+  - name: enum defaults can be enum literals
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo = BAR
+        values: [Foo!] = [BAR]
+        single: [Foo] = BAR
+      }
+
+  - name: enum defaults can be null
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo = null
+        values: [Foo] = [null]
+      }
+
+  - name: string and custom scalar defaults can be strings
+    input: |
+      scalar Baz
+      input Bar {
+        name: String = "BAR"
+        custom: Baz = "BAR"
+      }
+
 args:
   - name: Valid arg types
     input: |
@@ -884,6 +1019,39 @@ args:
       type Query {
         f(o: Outer = {a: 1, inner: {a: 2}}, others: [Inner] = [{a: 1}, {a: 2}]): Boolean
       }
+
+  - name: enum default on a field argument cannot be a string
+    input: |
+      enum Foo { BAR }
+      type Query {
+        f(arg: Foo = "BAR"): Int
+      }
+    error:
+      message: 'Enum "Foo" cannot represent non-enum value: "BAR".'
+      locations: [{line: 3, column: 17}]
+
+  - name: enum default on an interface field argument cannot be a string
+    input: |
+      enum Foo { BAR }
+      interface Node {
+        f(arg: Foo = "BAR"): Int
+      }
+    error:
+      message: 'Enum "Foo" cannot represent non-enum value: "BAR".'
+      locations: [{line: 3, column: 17}]
+
+  - name: enum field in an input object default cannot be a string
+    input: |
+      enum Foo { BAR }
+      input Bar {
+        value: Foo
+      }
+      type Query {
+        f(arg: Bar = {value: "BAR"}): Int
+      }
+    error:
+      message: 'Enum "Foo" cannot represent non-enum value: "BAR".'
+      locations: [{line: 6, column: 25}]
 
 enums:
   - name: must define one or more unique enum values
@@ -1400,6 +1568,14 @@ directives:
     error:
       message: "The directive tag can only be used once at this location."
       locations: [{line: 2, column: 22}]
+
+  - name: enum default on a directive argument cannot be a string
+    input: |
+      enum Foo { BAR }
+      directive @bar(arg: Foo = "BAR") on FIELD_DEFINITION
+    error:
+      message: 'Enum "Foo" cannot represent non-enum value: "BAR".'
+      locations: [{line: 2, column: 28}]
 
 directive extensions:
   - name: can add directives to a directive
