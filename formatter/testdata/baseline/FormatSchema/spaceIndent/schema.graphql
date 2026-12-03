@@ -46,7 +46,6 @@ type TopSubscription {
   noop3 foo bar
   """
   arg1: String
-
   """
   noop3 foo bar
   """

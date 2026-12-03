@@ -10,7 +10,6 @@ directive @defer(
 	Deferred when true or undefined.
 	"""
 	if: Boolean = true
-
 	"""
 	Unique name
 	"""
@@ -104,7 +103,6 @@ type Subscription {
 		noop3 foo bar
 		"""
 		arg1: String
-
 		"""
 		noop3 foo bar
 		"""

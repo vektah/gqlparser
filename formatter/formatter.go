@@ -3,6 +3,7 @@ package formatter
 import (
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 
@@ -424,31 +425,14 @@ func (f *formatter) FormatFieldDefinition(field *ast.FieldDefinition) {
 }
 
 func (f *formatter) FormatArgumentDefinitionList(lists ast.ArgumentDefinitionList) {
-	if len(lists) == 0 {
-		return
-	}
-
-	f.WriteString("(")
-	for idx, arg := range lists {
-		f.FormatArgumentDefinition(arg)
-
-		// Skip emitting (insignificant) comma in case it is the
-		// last argument, or we printed a new line in its definition.
-		if idx != len(lists)-1 && arg.Description == "" {
-			f.NoPadding().WriteWord(",")
-		}
-	}
-	f.NoPadding().WriteString(")").NeedPadding()
+	formatParenList(f, lists, func(def *ast.ArgumentDefinition) string {
+		return def.Description
+	}, f.FormatArgumentDefinition)
 }
 
 func (f *formatter) FormatArgumentDefinition(def *ast.ArgumentDefinition) {
 	f.FormatCommentGroup(def.BeforeDescriptionComment)
-
-	if def.Description != "" && !f.omitDescription {
-		f.WriteNewline().IncrementIndent()
-		f.WriteDescription(def.Description)
-	}
-
+	f.WriteDescription(def.Description)
 	f.FormatCommentGroup(def.AfterDescriptionComment)
 
 	f.WriteWord(def.Name).NoPadding().WriteString(":").NeedPadding()
@@ -460,11 +444,6 @@ func (f *formatter) FormatArgumentDefinition(def *ast.ArgumentDefinition) {
 	}
 
 	f.NeedPadding().FormatDirectiveList(def.Directives)
-
-	if def.Description != "" && !f.omitDescription {
-		f.DecrementIndent()
-		f.WriteNewline()
-	}
 }
 
 func (f *formatter) FormatDirectiveLocation(location ast.DirectiveLocation) {
@@ -723,31 +702,14 @@ func (f *formatter) FormatFragmentDefinition(def *ast.FragmentDefinition) {
 }
 
 func (f *formatter) FormatVariableDefinitionList(lists ast.VariableDefinitionList) {
-	if len(lists) == 0 {
-		return
-	}
-
-	f.WriteString("(")
-	for idx, def := range lists {
-		f.FormatVariableDefinition(def)
-
-		// Skip emitting (insignificant) comma in case it is the
-		// last variable, or we printed a new line in its definition.
-		if idx != len(lists)-1 && (def.Description == "" || f.omitDescription) {
-			f.NoPadding().WriteWord(",")
-		}
-	}
-	f.NoPadding().WriteString(")").NeedPadding()
+	formatParenList(f, lists, func(def *ast.VariableDefinition) string {
+		return def.Description
+	}, f.FormatVariableDefinition)
 }
 
 func (f *formatter) FormatVariableDefinition(def *ast.VariableDefinition) {
 	f.FormatCommentGroup(def.Comment)
-
-	described := def.Description != "" && !f.omitDescription
-	if described {
-		f.WriteNewline().IncrementIndent()
-		f.WriteDescription(def.Description)
-	}
+	f.WriteDescription(def.Description)
 
 	f.WriteString("$").WriteWord(def.Variable).NoPadding().WriteString(":").NeedPadding()
 	f.FormatType(def.Type)
@@ -758,11 +720,38 @@ func (f *formatter) FormatVariableDefinition(def *ast.VariableDefinition) {
 	}
 
 	f.NeedPadding().FormatDirectiveList(def.Directives)
+}
 
-	if described {
-		f.DecrementIndent()
-		f.WriteNewline()
+// formatParenList prints items in parentheses, on one line separated by
+// commas. A printed description ends with a newline, so when any item
+// prints one, the list puts every item on its own indented line instead,
+// without the commas, which are insignificant in GraphQL.
+func formatParenList[T any](f *formatter, items []T, description func(T) string, format func(T)) {
+	if len(items) == 0 {
+		return
 	}
+
+	multiline := !f.omitDescription && slices.ContainsFunc(items, func(item T) bool {
+		return description(item) != ""
+	})
+
+	f.WriteString("(")
+	if multiline {
+		f.WriteNewline().IncrementIndent()
+		for _, item := range items {
+			format(item)
+			f.WriteNewline()
+		}
+		f.DecrementIndent()
+	} else {
+		for idx, item := range items {
+			if idx > 0 {
+				f.NoPadding().WriteWord(",")
+			}
+			format(item)
+		}
+	}
+	f.NoPadding().WriteString(")").NeedPadding()
 }
 
 func (f *formatter) FormatSelectionSet(sets ast.SelectionSet) {

@@ -1,0 +1,36 @@
+directive @d(
+ """
+ described first
+ """
+ x: Int
+ y: Int
+) on FIELD_DEFINITION
+type Query {
+ first(
+  """
+  described first
+  """
+  a: Int
+  b: Int
+ ): Int
+ middle(
+  a: Int
+  """
+  described in the middle
+  """
+  b: Int
+  c: Int
+ ): Int
+ consecutive(
+  """
+  one
+  """
+  a: Int
+  """
+  two
+  """
+  b: Int = 2 @deprecated
+  c: Int
+ ): Int
+ plain(a: Int, b: Int): Int
+}

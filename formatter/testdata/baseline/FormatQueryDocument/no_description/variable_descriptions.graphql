@@ -1,0 +1,12 @@
+query First ($a: Int, $b: Int) {
+	f(a: $a, b: $b)
+}
+query Middle ($a: Int, $b: Int, $c: Int) {
+	f(a: $a, b: $b, c: $c)
+}
+query Consecutive ($a: Int, $b: Int = 2 @d, $c: Int) {
+	f(a: $a, b: $b, c: $c)
+}
+query Plain ($a: Int, $b: Int) {
+	f(a: $a, b: $b)
+}
