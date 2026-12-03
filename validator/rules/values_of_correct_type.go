@@ -58,6 +58,10 @@ func ruleFuncValuesOfCorrectType(observers *Events, addError AddErrFunc, disable
 		case ast.IntValue:
 			if !value.Definition.OneOf("Int", "Float", "ID") {
 				unexpectedTypeMessage(addError, value)
+			} else if n, ok := rawVal.(int64); err == nil && ok &&
+				value.Definition.Name == "Int" && n != int64(int32(n)) {
+				// A literal beyond 64 bits was reported above, when it failed to parse.
+				unexpectedTypeMessage(addError, value)
 			}
 
 		case ast.FloatValue:

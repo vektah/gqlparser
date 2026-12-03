@@ -89,3 +89,51 @@
     - message: "Int cannot represent non-integer value: {}"
       locations:
         - {line: 1, column: 18}
+- name: Int value above 32 bits
+  rule: ValuesOfCorrectType
+  schema: 0
+  query: |
+    {
+      complicatedArgs {
+        intArgField(intArg: 2147483648)
+      }
+    }
+  errors:
+    - message: "Int cannot represent non 32-bit signed integer value: 2147483648"
+      locations:
+        - {line: 3, column: 25}
+- name: Int value below 32 bits
+  rule: ValuesOfCorrectType
+  schema: 0
+  query: |
+    {
+      complicatedArgs {
+        intArgField(intArg: -2147483649)
+      }
+    }
+  errors:
+    - message: "Int cannot represent non 32-bit signed integer value: -2147483649"
+      locations:
+        - {line: 3, column: 25}
+- name: Int values at the 32-bit bounds
+  rule: ValuesOfCorrectType
+  schema: 0
+  query: |
+    {
+      complicatedArgs {
+        max: intArgField(intArg: 2147483647)
+        min: intArgField(intArg: -2147483648)
+      }
+    }
+  errors: []
+- name: Float and ID accept integers beyond 32 bits
+  rule: ValuesOfCorrectType
+  schema: 0
+  query: |
+    {
+      complicatedArgs {
+        floatArgField(floatArg: 2147483648)
+        idArgField(idArg: 2147483648)
+      }
+    }
+  errors: []
