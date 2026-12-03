@@ -1,7 +1,6 @@
 package formatter
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"slices"
@@ -809,13 +808,18 @@ func (f *formatter) printsNewline(format func(*formatter)) bool {
 }
 
 // newlineSeen is a writer that records whether a newline was written.
+// The formatter writes to it through WriteString, which needs no copy.
 type newlineSeen bool
 
-func (n *newlineSeen) Write(p []byte) (int, error) {
-	if bytes.IndexByte(p, '\n') >= 0 {
+func (n *newlineSeen) WriteString(s string) (int, error) {
+	if strings.Contains(s, "\n") {
 		*n = true
 	}
-	return len(p), nil
+	return len(s), nil
+}
+
+func (n *newlineSeen) Write(p []byte) (int, error) {
+	return n.WriteString(string(p))
 }
 
 func (f *formatter) FormatSelectionSet(sets ast.SelectionSet) {
