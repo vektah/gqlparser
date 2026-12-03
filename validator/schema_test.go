@@ -144,6 +144,25 @@ func TestLoadSchema(t *testing.T) {
 	})
 }
 
+// schema_test.yml compares messages and locations only. An invalid default is reported by the
+// rule that checks operations, so this checks that its error still names the schema file.
+func TestLoadSchemaInvalidDefaultValueNamesTheSource(t *testing.T) {
+	_, err := validator.LoadSchema(
+		validator.Prelude,
+		&ast.Source{
+			Name:  "schema.graphql",
+			Input: "enum Foo { BAR }\ninput Bar { value: Foo = BAZ }",
+		},
+	)
+
+	require.EqualError(
+		t,
+		err,
+		`schema.graphql:2:26: Bar.value has invalid default value: Value "BAZ" does not exist`+
+			` in "Foo" enum. Did you mean the enum value "BAR"?`,
+	)
+}
+
 func TestSchemaDescription(t *testing.T) {
 	s, err := validator.LoadSchema(
 		validator.Prelude,

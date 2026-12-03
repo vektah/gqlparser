@@ -185,6 +185,16 @@ func (w *Walker) walkDirectives(
 	}
 }
 
+// WalkValue walks one value outside any document, such as a default value in a schema, and
+// calls the value observers on it and each value inside it, innermost first.
+//
+// The caller sets value's ExpectedType and Definition first, as Walk does for an argument.
+// WalkValue sets them on the values inside it, so observers see every value annotated.
+func WalkValue(schema *ast.Schema, value *ast.Value, observers *Events) {
+	w := Walker{Schema: schema, Observers: observers}
+	w.walkValue(value)
+}
+
 func (w *Walker) walkValue(value *ast.Value) {
 	if value.Kind == ast.Variable && w.CurrentOperation != nil {
 		value.VariableDefinition = w.CurrentOperation.VariableDefinitions.ForName(value.Raw)
