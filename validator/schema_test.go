@@ -163,6 +163,42 @@ func TestLoadSchemaInvalidDefaultValueNamesTheSource(t *testing.T) {
 	)
 }
 
+// Checking a default value must not change it: the schema is shared by everything that later
+// reads it, and an annotation left on a default would describe a walk that never happened.
+func TestLoadSchemaDoesNotAnnotateDefaultValues(t *testing.T) {
+	s, err := validator.LoadSchema(validator.Prelude, &ast.Source{Input: `
+		enum Foo { BAR }
+		input P { foos: [Foo!] = [BAR], p: P = {foos: []} }
+		directive @d(p: P = {foos: [BAR]}) on FIELD_DEFINITION
+		type Query { f(p: P = {foos: [BAR], p: {}}, i: [[Int]] = [[1]]): Int @d }
+	`})
+	require.NoError(t, err)
+
+	defaults := []*ast.Value{s.Directives["d"].Arguments.ForName("p").DefaultValue}
+	for _, field := range s.Types["P"].Fields {
+		defaults = append(defaults, field.DefaultValue)
+	}
+	for _, arg := range s.Query.Fields.ForName("f").Arguments {
+		defaults = append(defaults, arg.DefaultValue)
+	}
+	for _, value := range defaults {
+		requireUnannotated(t, value)
+	}
+}
+
+// requireUnannotated fails unless value and every value inside it carry none of the fields
+// that validating an operation fills in.
+func requireUnannotated(t *testing.T, value *ast.Value) {
+	t.Helper()
+	require.Nil(t, value.Definition, value.String())
+	require.Nil(t, value.ExpectedType, value.String())
+	require.Nil(t, value.VariableDefinition, value.String())
+	require.False(t, value.ExpectedTypeHasDefault, value.String())
+	for _, child := range value.Children {
+		requireUnannotated(t, child.Value)
+	}
+}
+
 func TestSchemaDescription(t *testing.T) {
 	s, err := validator.LoadSchema(
 		validator.Prelude,

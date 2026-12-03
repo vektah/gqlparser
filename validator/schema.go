@@ -10,7 +10,7 @@ import (
 	"github.com/vektah/gqlparser/v2/gqlerror"
 	"github.com/vektah/gqlparser/v2/parser"
 	"github.com/vektah/gqlparser/v2/validator/core"
-	validatorrules "github.com/vektah/gqlparser/v2/validator/rules"
+	"github.com/vektah/gqlparser/v2/validator/internal/literal"
 )
 
 func LoadSchema(inputs ...*Source) (*Schema, error) {
@@ -882,15 +882,14 @@ func (o defaultOwner) String() string {
 	return name
 }
 
-// validateDefaultValue checks a schema default value with the ValuesOfCorrectType rule that
-// checks values in operations, so a default is held to the same input coercion rules as a value
-// a client sends.
+// validateDefaultValue checks a schema default value with the same literal checks the
+// ValuesOfCorrectType rule applies to values in operations, so a default is held to the same
+// input coercion rules as a value a client sends.
 //
 // Requires: typ names a defined type; validateTypeRef has already run.
 // Ensures:  returns nil when value is nil, valid, or typed by something other than an input type
 // (validateArgs and validateDefinition report those); otherwise the first error, at the
-// offending value and prefixed with "<owner> has invalid default value: ". Like walking an
-// operation, it sets ExpectedType and Definition on value and the values inside it.
+// offending value and prefixed with "<owner> has invalid default value: ". value is only read.
 func validateDefaultValue(
 	schema *Schema,
 	owner defaultOwner,
@@ -904,13 +903,12 @@ func validateDefaultValue(
 	if !def.IsInputType() {
 		return nil
 	}
-	value.ExpectedType = typ
-	value.Definition = def
 
-	// Schema validation stops at the first error, so later ones are not kept.
+	// Schema validation stops at the first error, so later ones are not kept. graphql-js 17
+	// suggests enum values and field names for defaults as it does for operations.
+	const suggest = true
 	var first *gqlerror.Error
-	observers := &core.Events{}
-	validatorrules.ValuesOfCorrectTypeRule.RuleFunc(observers, func(options ...core.ErrorOption) {
+	literal.Check(schema, typ, value, suggest, func(options ...core.ErrorOption) {
 		if first != nil {
 			return
 		}
@@ -919,7 +917,6 @@ func validateDefaultValue(
 			o(first)
 		}
 	})
-	core.WalkValue(schema, value, observers)
 	if first == nil {
 		return nil
 	}
