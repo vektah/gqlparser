@@ -41,6 +41,12 @@ variables:
       message: 'Unexpected $'
       locations: [{ line: 1, column: 37 }]
 
+  - name: are not allowed in directives
+    input: 'query ($b: Int, $a: Int @d(x: $b)) { f }'
+    error:
+      message: 'Unexpected $'
+      locations: [{ line: 1, column: 31 }]
+
   - name: can have directives
     input: 'query ($withDirective: String @first @second, $withoutDirective: String) { f }'
     ast: |
