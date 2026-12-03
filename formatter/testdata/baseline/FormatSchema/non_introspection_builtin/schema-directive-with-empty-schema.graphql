@@ -7,7 +7,6 @@ directive @defer(
 	Deferred when true or undefined.
 	"""
 	if: Boolean = true
-
 	"""
 	Unique name
 	"""

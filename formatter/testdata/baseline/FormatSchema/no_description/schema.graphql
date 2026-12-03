@@ -16,5 +16,5 @@ type TopQuery {
 type TopSubscription {
 	noop: Boolean
 	noop2(arg: String): Boolean
-	noop3(arg1: String arg2: String): Boolean
+	noop3(arg1: String, arg2: String): Boolean
 }

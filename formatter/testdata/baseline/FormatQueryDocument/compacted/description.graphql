@@ -1,7 +1,8 @@
 """
 Fetches a user by its id.
 """
-query GetUser($limit: Int = 10,
+query GetUser(
+	$limit: Int = 10
 	"""
 	The id of the user.
 	"""

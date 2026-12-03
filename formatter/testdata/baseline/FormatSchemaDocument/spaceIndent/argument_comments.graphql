@@ -1,0 +1,4 @@
+type Query {
+ f(a: Int, b: Int): Int
+ g(a: Int, b: Int): Int
+}

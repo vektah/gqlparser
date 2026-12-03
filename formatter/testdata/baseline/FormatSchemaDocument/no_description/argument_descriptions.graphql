@@ -1,0 +1,7 @@
+directive @d(x: Int, y: Int) on FIELD_DEFINITION
+type Query {
+	first(a: Int, b: Int): Int
+	middle(a: Int, b: Int, c: Int): Int
+	consecutive(a: Int, b: Int = 2 @deprecated, c: Int): Int
+	plain(a: Int, b: Int): Int
+}
