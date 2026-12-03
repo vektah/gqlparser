@@ -1,6 +1,6 @@
 query (
  $first: Int = 30 @range(max: 100)
- $after: String @deprecated
+ $after: String @sensitive
  $tags: [String!]! @a @b(x: "y")
  """
  a described variable
