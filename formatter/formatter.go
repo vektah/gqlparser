@@ -123,8 +123,11 @@ var (
 	spreadGlued = punct{text: "...", glueAfter: true}
 )
 
+// writeString writes s through the writer's WriteString when it has one,
+// as bytes.Buffer, strings.Builder, os.File and io.Discard do, which
+// saves copying every token into a new []byte.
 func (f *formatter) writeString(s string) {
-	_, _ = f.writer.Write([]byte(s))
+	_, _ = io.WriteString(f.writer, s)
 }
 
 // writeToken writes s after the indent at the start of a line, and
