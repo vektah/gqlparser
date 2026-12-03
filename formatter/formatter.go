@@ -1,6 +1,7 @@
 package formatter
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"slices"
@@ -166,6 +167,8 @@ func (f *formatter) WriteText(s string) *formatter {
 	return f.writeToken(s, false, false)
 }
 
+// WriteDescription writes s as a block string. It always ends with a
+// newline, which formatParenList relies on to lay out described items.
 func (f *formatter) WriteDescription(s string) *formatter {
 	if s == "" || f.omitDescription {
 		return f
@@ -440,9 +443,13 @@ func (f *formatter) FormatFieldDefinition(field *ast.FieldDefinition) {
 }
 
 func (f *formatter) FormatArgumentDefinitionList(lists ast.ArgumentDefinitionList) {
-	formatParenList(f, argsOpen, lists, func(def *ast.ArgumentDefinition) string {
-		return def.Description
-	}, f.FormatArgumentDefinition)
+	formatParenList(
+		f,
+		argsOpen,
+		lists,
+		func(arg *ast.ArgumentDefinition) bool { return arg.Description != "" },
+		(*formatter).FormatArgumentDefinition,
+	)
 }
 
 func (f *formatter) FormatArgumentDefinition(def *ast.ArgumentDefinition) {
@@ -671,18 +678,14 @@ func (f *formatter) FormatDirective(dir *ast.Directive) {
 }
 
 func (f *formatter) FormatArgumentList(lists ast.ArgumentList) {
-	if len(lists) == 0 {
-		return
-	}
-	f.WritePunct(argsOpen)
-	for idx, arg := range lists {
-		f.FormatArgument(arg)
-
-		if idx != len(lists)-1 {
-			f.WritePunct(comma)
-		}
-	}
-	f.WritePunct(parenClose)
+	formatParenList(
+		f,
+		argsOpen,
+		lists,
+		// Arguments have no descriptions, so only comments can break the line.
+		func(*ast.Argument) bool { return false },
+		(*formatter).FormatArgument,
+	)
 }
 
 func (f *formatter) FormatArgument(arg *ast.Argument) {
@@ -718,9 +721,13 @@ func (f *formatter) FormatVariableDefinitionList(
 	lists ast.VariableDefinitionList,
 	open punct,
 ) {
-	formatParenList(f, open, lists, func(def *ast.VariableDefinition) string {
-		return def.Description
-	}, f.FormatVariableDefinition)
+	formatParenList(
+		f,
+		open,
+		lists,
+		func(def *ast.VariableDefinition) bool { return def.Description != "" },
+		(*formatter).FormatVariableDefinition,
+	)
 }
 
 func (f *formatter) FormatVariableDefinition(def *ast.VariableDefinition) {
@@ -739,29 +746,40 @@ func (f *formatter) FormatVariableDefinition(def *ast.VariableDefinition) {
 }
 
 // formatParenList prints items in parentheses, on one line separated by
-// commas. A printed description ends with a newline, so when any item
-// prints one, the list puts every item on its own indented line instead,
-// without the commas, which are insignificant in GraphQL.
+// commas. An item that prints a newline cannot share a line, so then the
+// list puts every item on its own indented line instead, without the
+// commas, which are insignificant in GraphQL.
+//
+// A newline comes from a description or a comment. hasDescription
+// reports whether an item has a description, which WriteDescription always
+// ends with a newline. A comment can sit anywhere inside an item, so with
+// comments on, the list prints each item to see. Values print through
+// ast.Value.String, which quotes them onto one line, so nothing else breaks
+// a list.
 func formatParenList[T any](
 	f *formatter,
 	open punct,
 	items []T,
-	description func(T) string,
-	format func(T),
+	hasDescription func(T) bool,
+	format func(*formatter, T),
 ) {
 	if len(items) == 0 {
 		return
 	}
 
-	multiline := !f.omitDescription && slices.ContainsFunc(items, func(item T) bool {
-		return description(item) != ""
+	multiline := slices.ContainsFunc(items, func(item T) bool {
+		if !f.omitDescription && hasDescription(item) {
+			return true
+		}
+		return f.emitComments &&
+			f.printsNewline(func(probe *formatter) { format(probe, item) })
 	})
 
 	f.WritePunct(open)
 	if multiline {
 		f.WriteNewline().IncrementIndent()
 		for _, item := range items {
-			format(item)
+			format(f, item)
 			f.WriteNewline()
 		}
 		f.DecrementIndent()
@@ -770,10 +788,31 @@ func formatParenList[T any](
 			if idx > 0 {
 				f.WritePunct(comma)
 			}
-			format(item)
+			format(f, item)
 		}
 	}
 	f.WritePunct(parenClose)
+}
+
+// printsNewline reports whether format writes a newline. It asks the
+// printer itself, on a copy of f that discards its output, rather than
+// guessing from the AST which comments get printed.
+func (f *formatter) printsNewline(format func(*formatter)) bool {
+	var seen newlineSeen
+	probe := *f
+	probe.writer = &seen
+	format(&probe)
+	return bool(seen)
+}
+
+// newlineSeen is a writer that records whether a newline was written.
+type newlineSeen bool
+
+func (n *newlineSeen) Write(p []byte) (int, error) {
+	if bytes.IndexByte(p, '\n') >= 0 {
+		*n = true
+	}
+	return len(p), nil
 }
 
 func (f *formatter) FormatSelectionSet(sets ast.SelectionSet) {
@@ -855,6 +894,8 @@ func (f *formatter) FormatType(t *ast.Type) {
 	f.WriteWord(t.String())
 }
 
+// FormatValue writes value on one line, apart from its comments, which
+// formatParenList relies on to keep a list without comments on one line.
 func (f *formatter) FormatValue(value *ast.Value) {
 	f.FormatCommentGroup(value.Comment)
 

@@ -1,0 +1,7 @@
+query Q ($a: Int, $b: Int = 1 @d) {
+	f(x: 1, y: 2)
+	g(x: 1, y: 2) @e(z: 1)
+}
+query Nested ($a: Int @d(z: 1), $b: Int) {
+	h @e(z: 1)
+}
