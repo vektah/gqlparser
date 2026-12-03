@@ -68,16 +68,30 @@ func TestFormatter_FormatSchema(t *testing.T) {
 						Input: buf.String(),
 					}
 
+					var reloaded *ast.Schema
 					switch optionSet.name {
 					case "builtin", "non_introspection_builtin":
 						_, gqlErr = parser.ParseSchema(source)
 					default:
-						_, gqlErr = gqlparser.LoadSchema(source)
+						reloaded, gqlErr = gqlparser.LoadSchema(source)
 					}
 
 					if gqlErr != nil {
 						t.Log(buf.String())
 						t.Fatal(gqlErr)
+					}
+
+					// stability check: formatting the output changes nothing. The
+					// builtin output cannot be loaded again, as it redefines the prelude.
+					if reloaded != nil {
+						var again bytes.Buffer
+						formatter.NewFormatter(&again, opts...).FormatSchema(reloaded)
+						assert.Equal(
+							t,
+							buf.String(),
+							again.String(),
+							"formatting the output again changed it",
+						)
 					}
 
 					return buf.Bytes()
@@ -115,7 +129,7 @@ func TestFormatter_FormatSchemaDocument(t *testing.T) {
 					formatter.NewFormatter(&buf, opts...).FormatSchemaDocument(doc)
 
 					// validity check
-					_, gqlErr = parser.ParseSchema(&ast.Source{
+					reparsed, gqlErr := parser.ParseSchema(&ast.Source{
 						Name:  f.Name(),
 						Input: buf.String(),
 					})
@@ -123,6 +137,16 @@ func TestFormatter_FormatSchemaDocument(t *testing.T) {
 						t.Log(buf.String())
 						t.Fatal(gqlErr)
 					}
+
+					// stability check: formatting the output changes nothing
+					var again bytes.Buffer
+					formatter.NewFormatter(&again, opts...).FormatSchemaDocument(reparsed)
+					assert.Equal(
+						t,
+						buf.String(),
+						again.String(),
+						"formatting the output again changed it",
+					)
 
 					return buf.Bytes()
 				},
@@ -159,7 +183,7 @@ func TestFormatter_FormatQueryDocument(t *testing.T) {
 					formatter.NewFormatter(&buf, opts...).FormatQueryDocument(doc)
 
 					// validity check
-					_, gqlErr = parser.ParseQuery(&ast.Source{
+					reparsed, gqlErr := parser.ParseQuery(&ast.Source{
 						Name:  f.Name(),
 						Input: buf.String(),
 					})
@@ -167,6 +191,16 @@ func TestFormatter_FormatQueryDocument(t *testing.T) {
 						t.Log(buf.String())
 						t.Fatal(gqlErr)
 					}
+
+					// stability check: formatting the output changes nothing
+					var again bytes.Buffer
+					formatter.NewFormatter(&again, opts...).FormatQueryDocument(reparsed)
+					assert.Equal(
+						t,
+						buf.String(),
+						again.String(),
+						"formatting the output again changed it",
+					)
 
 					return buf.Bytes()
 				},
