@@ -588,6 +588,26 @@ func validateDefinition(schema *Schema, def *Definition) *gqlerror.Error {
 				}
 			}
 		}
+		if def.Directives.ForName("oneOf") != nil {
+			for _, field := range def.Fields {
+				if field.Type.NonNull {
+					return gqlerror.ErrorPosf(
+						field.Type.Position,
+						"OneOf input field %s.%s must be nullable.",
+						def.Name,
+						field.Name,
+					)
+				}
+				if field.DefaultValue != nil {
+					return gqlerror.ErrorPosf(
+						field.Position,
+						"OneOf input field %s.%s cannot have a default value.",
+						def.Name,
+						field.Name,
+					)
+				}
+			}
+		}
 	case Union:
 		if len(def.Types) == 0 {
 			return gqlerror.WrapPos(
