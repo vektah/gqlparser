@@ -306,10 +306,19 @@ func (s *Lexer) readNumber() (Token, error) {
 		}
 	}
 
+	// Numbers cannot be followed by '.' or NameStart (GraphQL spec §2.9.1, §2.9.2).
+	if s.end < len(s.Input) && (s.Input[s.end] == '.' || isNameStart(s.Input[s.end])) {
+		return s.makeError("Invalid number, expected digit but got: %s.", s.describeNext())
+	}
+
 	if float {
 		return s.makeToken(Float)
 	}
 	return s.makeToken(Int)
+}
+
+func isNameStart(c byte) bool {
+	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
 }
 
 // acceptByte if it matches any of given bytes, returning true if it found anything.
