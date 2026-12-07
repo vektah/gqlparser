@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/vektah/gqlparser/v2/ast"
 )
 
 func TestBlockStringValue(t *testing.T) {
@@ -80,4 +81,26 @@ func TestBlockStringValue(t *testing.T) {
 			result,
 		)
 	})
+}
+
+func TestBlockStringClosesAtFirstTripleQuote(t *testing.T) {
+	l := New(&ast.Source{Input: `"""x""""tail"`})
+
+	block, err := l.ReadToken()
+	require.NoError(t, err)
+	require.Equal(t, BlockString, block.Kind)
+	require.Equal(t, "x", block.Value)
+	require.Equal(t, 0, block.Pos.Start)
+	require.Equal(t, 7, block.Pos.End)
+
+	stringToken, err := l.ReadToken()
+	require.NoError(t, err)
+	require.Equal(t, String, stringToken.Kind)
+	require.Equal(t, "tail", stringToken.Value)
+	require.Equal(t, 7, stringToken.Pos.Start)
+	require.Equal(t, 13, stringToken.Pos.End)
+
+	eof, err := l.ReadToken()
+	require.NoError(t, err)
+	require.Equal(t, EOF, eof.Kind)
 }

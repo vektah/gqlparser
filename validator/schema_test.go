@@ -239,14 +239,15 @@ func TestSchemaDescriptionWithQuotesAtEnd(t *testing.T) {
 		)
 	})
 
-	t.Run("bug - quotes at end of description", func(t *testing.T) {
-		// This case fails - note the quote directly before the closing """
+	t.Run("quotes at end of description", func(t *testing.T) {
+		// A newline before the closing delimiter keeps the trailing quote in the value.
 		_, err := validator.LoadSchema(validator.Prelude, &ast.Source{Name: "test", Input: `
-		"""This is a "test""""
-		type Query {
-		  field: String
-		}
-		`, BuiltIn: false})
+			"""This is a "test
+			"""
+			type Query {
+			  field: String
+			}
+			`, BuiltIn: false})
 		require.NoError(
 			t,
 			err,
