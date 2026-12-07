@@ -717,6 +717,67 @@ lexes numbers:
         end: 11
         value: '-1.123e4567'
 
+  - name: int followed by at punctuator
+    input: "1@d"
+    tokens:
+      -
+        kind: INT
+        start: 0
+        end: 1
+        value: '1'
+      -
+        kind: AT
+        start: 1
+        end: 2
+        value: undefined
+      -
+        kind: NAME
+        start: 2
+        end: 3
+        value: 'd'
+
+  - name: int followed by brace
+    input: "1{"
+    tokens:
+      -
+        kind: INT
+        start: 0
+        end: 1
+        value: '1'
+      -
+        kind: BRACE_L
+        start: 1
+        end: 2
+        value: undefined
+
+  - name: int followed by bracket
+    input: "1["
+    tokens:
+      -
+        kind: INT
+        start: 0
+        end: 1
+        value: '1'
+      -
+        kind: BRACKET_L
+        start: 1
+        end: 2
+        value: undefined
+
+  - name: int followed by minus
+    input: "1-2"
+    tokens:
+      -
+        kind: INT
+        start: 0
+        end: 1
+        value: '1'
+      -
+        kind: INT
+        start: 1
+        end: 3
+        value: '-2'
+
 lex reports useful number errors:
   - name: zero
     input: "00"
@@ -771,6 +832,84 @@ lex reports useful number errors:
     error:
       message: 'Invalid number, expected digit but got: "A".'
       locations: [{ line: 1, column: 5 }]
+
+  - name: exponent followed by letter
+    input: "1.2e3e"
+    error:
+      message: 'Invalid number, expected digit but got: "e".'
+      locations: [{ line: 1, column: 6 }]
+
+  - name: exponent followed by dot
+    input: "1.2e3.4"
+    error:
+      message: 'Invalid number, expected digit but got: ".".'
+      locations: [{ line: 1, column: 6 }]
+
+  - name: float followed by dot
+    input: "1.23.4"
+    error:
+      message: 'Invalid number, expected digit but got: ".".'
+      locations: [{ line: 1, column: 5 }]
+
+  - name: float followed by spread
+    input: "1.2..."
+    error:
+      message: 'Invalid number, expected digit but got: ".".'
+      locations: [{ line: 1, column: 4 }]
+
+  - name: hex literal
+    input: "0xF1"
+    error:
+      message: 'Invalid number, expected digit but got: "x".'
+      locations: [{ line: 1, column: 2 }]
+
+  - name: binary literal
+    input: "0b10"
+    error:
+      message: 'Invalid number, expected digit but got: "b".'
+      locations: [{ line: 1, column: 2 }]
+
+  - name: int followed by lowercase a
+    input: "123abc"
+    error:
+      message: 'Invalid number, expected digit but got: "a".'
+      locations: [{ line: 1, column: 4 }]
+
+  - name: int followed by lowercase z
+    input: "123z"
+    error:
+      message: 'Invalid number, expected digit but got: "z".'
+      locations: [{ line: 1, column: 4 }]
+
+  - name: int followed by uppercase A
+    input: "123A"
+    error:
+      message: 'Invalid number, expected digit but got: "A".'
+      locations: [{ line: 1, column: 4 }]
+
+  - name: int followed by uppercase Z
+    input: "123Z"
+    error:
+      message: 'Invalid number, expected digit but got: "Z".'
+      locations: [{ line: 1, column: 4 }]
+
+  - name: int followed by underscore
+    input: "1_234"
+    error:
+      message: 'Invalid number, expected digit but got: "_".'
+      locations: [{ line: 1, column: 2 }]
+
+  - name: float followed by letter
+    input: "1.23f"
+    error:
+      message: 'Invalid number, expected digit but got: "f".'
+      locations: [{ line: 1, column: 5 }]
+
+  - name: float followed by underscore
+    input: "1.234_5"
+    error:
+      message: 'Invalid number, expected digit but got: "_".'
+      locations: [{ line: 1, column: 6 }]
 
 lexes punctuation:
   - name: bang

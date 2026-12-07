@@ -58,3 +58,69 @@ func TestBracedUnicodeEscapeDecodes(t *testing.T) {
 		}
 	})
 }
+
+// TestNumberLookahead checks the GraphQL IntValue and FloatValue lookahead restriction:
+// neither may be immediately followed by a Digit, ".", or NameStart ([A-Za-z_]).
+func TestNumberLookahead(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		num := rapid.OneOf(
+			rapid.Just("0"),
+			rapid.Just("-0"),
+			rapid.Just("42"),
+			rapid.Just("-123"),
+			rapid.Just("1.25"),
+			rapid.Just("-0.5"),
+			rapid.Just("1e3"),
+			rapid.Just("1.2e-3"),
+		).Draw(t, "num")
+		// Optionally test EOF (no trailing byte) as well as any printable ASCII follow-up byte.
+		if rapid.Bool().Draw(t, "eof") {
+			l := lexer.New(&ast.Source{Name: "property.graphql", Input: num})
+			tok, err := l.ReadToken()
+			if err != nil {
+				t.Fatalf("%q at EOF failed to lex: %v", num, err)
+			}
+			if tok.Value != num {
+				t.Fatalf("%q at EOF lexed as %q; wanted %q", num, tok.Value, num)
+			}
+			return
+		}
+		// Printable ASCII byte immediately following the number.
+		next := byte(rapid.Uint8Range(0x20, 0x7e).Draw(t, "next"))
+
+		input := num + string(next)
+		l := lexer.New(&ast.Source{Name: "property.graphql", Input: input})
+		tok, err := l.ReadToken()
+
+		isDigit := next >= '0' && next <= '9'
+		isNameStart := next == '_' || (next >= 'A' && next <= 'Z') || (next >= 'a' && next <= 'z')
+
+		// A digit after "0"/"-0" is rejected; after other ints/floats it extends the number.
+		if isDigit {
+			if num == "0" || num == "-0" {
+				if err == nil {
+					t.Fatalf("%q lexed as %q; wanted error for digit after 0", input, tok.Value)
+				}
+			} else if err != nil || tok.Value != input {
+				t.Fatalf("%q got (%q, %v); wanted extended number %q", input, tok.Value, err, input)
+			}
+			return
+		}
+
+		// "." or NameStart immediately after a number is forbidden by the lookahead rule
+		// (an incomplete ".<EOF>" or "e<EOF>" after an int also fails).
+		if next == '.' || isNameStart {
+			if err == nil {
+				t.Fatalf("%q lexed as %q; wanted error for forbidden lookahead %q", input, tok.Value, next)
+			}
+			return
+		}
+
+		if err != nil {
+			t.Fatalf("%q failed to lex first token: %v", input, err)
+		}
+		if tok.Value != num {
+			t.Fatalf("%q lexed as %q; wanted %q", input, tok.Value, num)
+		}
+	})
+}

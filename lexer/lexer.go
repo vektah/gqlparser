@@ -306,10 +306,23 @@ func (s *Lexer) readNumber() (Token, error) {
 		}
 	}
 
+	// GraphQL spec §2.9.1 / §2.9.2: an IntValue or FloatValue must not be
+	// followed by a Digit, ".", or NameStart. All preceding branches already
+	// consume or reject any trailing Digit, leaving "." and NameStart.
+	if s.end < len(s.Input) && isInvalidNumberFollow(s.Input[s.end]) {
+		return s.makeError("Invalid number, expected digit but got: %s.", s.describeNext())
+	}
+
 	if float {
 		return s.makeToken(Float)
 	}
 	return s.makeToken(Int)
+}
+
+// isInvalidNumberFollow reports whether b is "." or a GraphQL NameStart
+// ([A-Za-z_]), neither of which may immediately follow an IntValue or FloatValue.
+func isInvalidNumberFollow(b byte) bool {
+	return b == '.' || b == '_' || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')
 }
 
 // acceptByte if it matches any of given bytes, returning true if it found anything.
