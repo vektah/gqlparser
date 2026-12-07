@@ -104,3 +104,16 @@ func TestBlockStringClosesAtFirstTripleQuote(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, EOF, eof.Kind)
 }
+
+func TestBlockStringEscapedTripleQuote(t *testing.T) {
+	l := New(&ast.Source{Input: `"""before\"""after"""`})
+
+	block, err := l.ReadToken()
+	require.NoError(t, err)
+	require.Equal(t, BlockString, block.Kind)
+	require.Equal(t, `before"""after`, block.Value)
+
+	eof, err := l.ReadToken()
+	require.NoError(t, err)
+	require.Equal(t, EOF, eof.Kind)
+}

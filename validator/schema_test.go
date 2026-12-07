@@ -221,9 +221,6 @@ func TestSchemaDescription(t *testing.T) {
 }
 
 func TestSchemaDescriptionWithQuotesAtEnd(t *testing.T) {
-	// This test demonstrates a bug in the parser where quotes at the end of a
-	// description without a space cause parsing errors
-
 	t.Run("working case - quotes followed by space at end of description", func(t *testing.T) {
 		// This case works correctly - note the space after the quote and before the closing """
 		_, err := validator.LoadSchema(validator.Prelude, &ast.Source{Name: "test", Input: `
@@ -241,11 +238,11 @@ func TestSchemaDescriptionWithQuotesAtEnd(t *testing.T) {
 
 	t.Run("quotes at end of description", func(t *testing.T) {
 		// A newline before the closing delimiter keeps the trailing quote in the value.
-		_, err := validator.LoadSchema(validator.Prelude, &ast.Source{Name: "test", Input: `
-			"""This is a "test
-			"""
-			type Query {
-			  field: String
+		schema, err := validator.LoadSchema(validator.Prelude, &ast.Source{Name: "test", Input: `
+				"""This is a "test"
+				"""
+				type Query {
+				  field: String
 			}
 			`, BuiltIn: false})
 		require.NoError(
@@ -253,6 +250,7 @@ func TestSchemaDescriptionWithQuotesAtEnd(t *testing.T) {
 			err,
 			"Schema with quotes at end of description should parse successfully",
 		)
+		require.Equal(t, `This is a "test"`, schema.Types["Query"].Description)
 	})
 }
 
