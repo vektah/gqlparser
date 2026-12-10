@@ -588,6 +588,8 @@ func validateDefinition(schema *Schema, def *Definition) *gqlerror.Error {
 				}
 			}
 		}
+		// A oneOf value sets exactly one field, so no field can be required or defaulted.
+		// https://spec.graphql.org/September2025/#sec-Input-Objects.Type-Validation
 		if def.Directives.ForName("oneOf") != nil {
 			for _, field := range def.Fields {
 				if field.Type.NonNull {

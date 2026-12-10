@@ -786,6 +786,29 @@ inputs:
       message: 'OneOf input field Choice.b cannot have a default value.'
       locations: [{line: 3, column: 3}]
 
+  - name: oneOf input fields cannot have a default value when added by an extension
+    input: |
+      input Choice @oneOf {
+        a: Int
+      }
+      extend input Choice {
+        b: Int = 1
+      }
+    error:
+      message: 'OneOf input field Choice.b cannot have a default value.'
+      locations: [{line: 5, column: 3}]
+
+  - name: oneOf input fields cannot be non-null lists
+    input: |
+      input Choice @oneOf {
+        a: Int
+        b: [Int]!
+      }
+    error:
+      message: 'OneOf input field Choice.b must be nullable.'
+      # A list type's position is its first element, not the "[" that graphql-js reports.
+      locations: [{line: 3, column: 7}]
+
   - name: oneOf input fields can be nullable lists of non-null items
     input: |
       input Choice @oneOf {
