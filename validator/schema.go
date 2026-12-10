@@ -685,7 +685,12 @@ func validateDefinition(schema *Schema, def *Definition) *gqlerror.Error {
 
 func validateTypeRef(schema *Schema, typ *Type) *gqlerror.Error {
 	if schema.Types[typ.Name()] == nil {
-		return gqlerror.ErrorPosf(typ.Position, "Undefined type %s.", typ.Name())
+		// Point at the name itself, not the list brackets around it, like graphql-js.
+		named := typ
+		for named.Elem != nil {
+			named = named.Elem
+		}
+		return gqlerror.ErrorPosf(named.Position, "Undefined type %s.", typ.Name())
 	}
 	return nil
 }
