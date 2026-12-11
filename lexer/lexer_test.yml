@@ -490,6 +490,20 @@ lexes block strings:
         end: 31
         value: 'contains """ triplequote'
 
+  - name: closes at first triplequote
+    input: '"""x""""tail"'
+    tokens:
+      -
+        kind: BLOCK_STRING
+        start: 0
+        end: 7
+        value: 'x'
+      -
+        kind: STRING
+        start: 7
+        end: 13
+        value: 'tail'
+
   - name: multi line
     input: "\"\"\"multi\nline\"\"\""
     tokens:
@@ -568,6 +582,18 @@ lex reports useful block string errors:
     error:
       message: "Unterminated string."
       locations: [{ line: 1, column: 4 }]
+
+  - name: quote after closing triplequote starts an unterminated string
+    input: '"""x""""'
+    tokens:
+      -
+        kind: BLOCK_STRING
+        start: 0
+        end: 7
+        value: 'x'
+    error:
+      message: "Unterminated string."
+      locations: [{ line: 1, column: 9 }]
 
   - name: unescaped control characters
     input: "\"\"\"contains unescaped \u0007 control char\"\"\""

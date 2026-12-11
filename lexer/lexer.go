@@ -478,29 +478,14 @@ func (s *Lexer) readBlockString() (Token, error) {
 		r := s.Input[s.end]
 
 		// Closing triple quote (""")
-		if r == '"' {
-			// Count consecutive quotes
-			quoteCount := 1
-			i := s.end + 1
-			for i < inputLen && s.Input[i] == '"' {
-				quoteCount++
-				i++
-			}
-
-			// If we have at least 3 quotes, use the last 3 as the closing quote
-			if quoteCount >= 3 {
-				// Add any extra quotes to the buffer (except the last 3)
-				for range quoteCount - 3 {
-					buf.WriteByte('"')
-				}
-
-				t, err := s.makeValueToken(BlockString, blockStringValue(buf.String()))
-				t.Pos.Start -= 3
-				t.Pos.End += 3
-				s.end += quoteCount
-				s.endRunes += quoteCount
-				return t, err
-			}
+		if r == '"' && s.end+2 < inputLen && s.Input[s.end:s.end+3] == `"""` {
+			// Close at the first triple quote; any following quote starts the next token.
+			t, err := s.makeValueToken(BlockString, blockStringValue(buf.String()))
+			t.Pos.Start -= 3
+			t.Pos.End += 3
+			s.end += 3
+			s.endRunes += 3
+			return t, err
 		}
 
 		// SourceCharacter
