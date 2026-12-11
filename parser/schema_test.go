@@ -2,6 +2,8 @@ package parser_test
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -159,5 +161,39 @@ func TestTypePosition(t *testing.T) {
 			3,
 			schema.Definitions.ForName("query").Fields.ForName("me").Type.Position.Line,
 		)
+	})
+	t.Run("type column numbers", func(t *testing.T) {
+		// Each level of the type, outermost first, as type@line:column.
+		cases := map[string]struct {
+			typ  string
+			want string
+		}{
+			"named":          {typ: "Int", want: "Int@1:17"},
+			"non-null named": {typ: "Int!", want: "Int!@1:17"},
+			"list":           {typ: "[Int]", want: "[Int]@1:17 Int@1:18"},
+			"non-null list":  {typ: "[Int]!", want: "[Int]!@1:17 Int@1:18"},
+			"nested list": {
+				typ:  "[[Int!]]!",
+				want: "[[Int!]]!@1:17 [Int!]@1:18 Int!@1:19",
+			},
+		}
+		for name, tc := range cases {
+			t.Run(name, func(t *testing.T) {
+				schema, parseErr := parser.ParseSchema(&ast.Source{
+					Input: "type Query { f: " + tc.typ + " }",
+				})
+				require.NoError(t, parseErr)
+
+				var levels []string
+				typ := schema.Definitions.ForName("Query").Fields.ForName("f").Type
+				for ; typ != nil; typ = typ.Elem {
+					levels = append(
+						levels,
+						fmt.Sprintf("%s@%d:%d", typ, typ.Position.Line, typ.Position.Column),
+					)
+				}
+				assert.Equal(t, tc.want, strings.Join(levels, " "))
+			})
+		}
 	})
 }

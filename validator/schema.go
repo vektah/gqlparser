@@ -588,6 +588,28 @@ func validateDefinition(schema *Schema, def *Definition) *gqlerror.Error {
 				}
 			}
 		}
+		// A oneOf value sets exactly one field, so no field can be required or defaulted.
+		// https://spec.graphql.org/September2025/#sec-Input-Objects.Type-Validation
+		if def.Directives.ForName("oneOf") != nil {
+			for _, field := range def.Fields {
+				if field.Type.NonNull {
+					return gqlerror.ErrorPosf(
+						field.Type.Position,
+						"OneOf input field %s.%s must be nullable.",
+						def.Name,
+						field.Name,
+					)
+				}
+				if field.DefaultValue != nil {
+					return gqlerror.ErrorPosf(
+						field.Position,
+						"OneOf input field %s.%s cannot have a default value.",
+						def.Name,
+						field.Name,
+					)
+				}
+			}
+		}
 	case Union:
 		if len(def.Types) == 0 {
 			return gqlerror.WrapPos(
@@ -663,7 +685,12 @@ func validateDefinition(schema *Schema, def *Definition) *gqlerror.Error {
 
 func validateTypeRef(schema *Schema, typ *Type) *gqlerror.Error {
 	if schema.Types[typ.Name()] == nil {
-		return gqlerror.ErrorPosf(typ.Position, "Undefined type %s.", typ.Name())
+		// Point at the name itself, not the list brackets around it, like graphql-js.
+		named := typ
+		for named.Elem != nil {
+			named = named.Elem
+		}
+		return gqlerror.ErrorPosf(named.Position, "Undefined type %s.", typ.Name())
 	}
 	return nil
 }

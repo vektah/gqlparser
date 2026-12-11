@@ -754,6 +754,67 @@ inputs:
         id: ID!
       }
 
+  - name: oneOf input fields must be nullable
+    input: |
+      input Choice @oneOf {
+        a: Int
+        b: Int!
+      }
+    error:
+      message: 'OneOf input field Choice.b must be nullable.'
+      locations: [{line: 3, column: 6}]
+
+  - name: oneOf input fields must be nullable when added by an extension
+    input: |
+      input Choice @oneOf {
+        a: Int
+      }
+      extend input Choice {
+        b: Int!
+      }
+    error:
+      message: 'OneOf input field Choice.b must be nullable.'
+      locations: [{line: 5, column: 6}]
+
+  - name: oneOf input fields cannot have a default value
+    input: |
+      input Choice @oneOf {
+        a: Int
+        b: Int = 1
+      }
+    error:
+      message: 'OneOf input field Choice.b cannot have a default value.'
+      locations: [{line: 3, column: 3}]
+
+  - name: oneOf input fields cannot have a default value when added by an extension
+    input: |
+      input Choice @oneOf {
+        a: Int
+      }
+      extend input Choice {
+        b: Int = 1
+      }
+    error:
+      message: 'OneOf input field Choice.b cannot have a default value.'
+      locations: [{line: 5, column: 3}]
+
+  - name: oneOf input fields cannot be non-null lists
+    input: |
+      input Choice @oneOf {
+        a: Int
+        b: [Int]!
+      }
+    error:
+      message: 'OneOf input field Choice.b must be nullable.'
+      locations: [{line: 3, column: 6}]
+
+  - name: oneOf input fields can be nullable lists of non-null items
+    input: |
+      input Choice @oneOf {
+        a: Int
+        b: [Int!]
+      }
+
   - name: default values cannot repeat an input field
     input: |
       input Point {
@@ -1992,6 +2053,15 @@ type references:
     error:
       message: "Undefined type Post."
       locations: [{line: 2, column: 10}]
+
+  - name: List field types
+    input: |
+      type User {
+        posts: [Post!]!
+      }
+    error:
+      message: "Undefined type Post."
+      locations: [{line: 2, column: 11}]
 
   - name: Arg types
     input: |
