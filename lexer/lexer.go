@@ -124,61 +124,6 @@ func (s *Lexer) ReadToken() (Token, error) {
 	case '#':
 		return s.readComment()
 
-	case '_',
-		'a',
-		'b',
-		'c',
-		'd',
-		'e',
-		'f',
-		'g',
-		'h',
-		'i',
-		'j',
-		'k',
-		'l',
-		'm',
-		'n',
-		'o',
-		'p',
-		'q',
-		'r',
-		's',
-		't',
-		'u',
-		'v',
-		'w',
-		'x',
-		'y',
-		'z',
-		'A',
-		'B',
-		'C',
-		'D',
-		'E',
-		'F',
-		'G',
-		'H',
-		'I',
-		'J',
-		'K',
-		'L',
-		'M',
-		'N',
-		'O',
-		'P',
-		'Q',
-		'R',
-		'S',
-		'T',
-		'U',
-		'V',
-		'W',
-		'X',
-		'Y',
-		'Z':
-		return s.readName()
-
 	case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
 		return s.readNumber()
 
@@ -188,6 +133,11 @@ func (s *Lexer) ReadToken() (Token, error) {
 		}
 
 		return s.readString()
+
+	default:
+		if isNameStart(r) {
+			return s.readName()
+		}
 	}
 
 	s.end--
@@ -317,8 +267,19 @@ func (s *Lexer) readNumber() (Token, error) {
 	return s.makeToken(Int)
 }
 
+// isDigit reports whether c is a Digit: [0-9].
+func isDigit(c byte) bool {
+	return c >= '0' && c <= '9'
+}
+
+// isNameStart reports whether c is a NameStart: [_A-Za-z].
 func isNameStart(c byte) bool {
 	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+// isNameContinue reports whether c is a NameContinue: [_0-9A-Za-z].
+func isNameContinue(c byte) bool {
+	return isNameStart(c) || isDigit(c)
 }
 
 // acceptByte if it matches any of given bytes, returning true if it found anything.
@@ -338,7 +299,7 @@ func (s *Lexer) acceptByte(bytes ...uint8) bool {
 // acceptDigits from the input, returning the number of digits it found.
 func (s *Lexer) acceptDigits() int {
 	consumed := 0
-	for s.end < len(s.Input) && s.Input[s.end] >= '0' && s.Input[s.end] <= '9' {
+	for s.end < len(s.Input) && isDigit(s.Input[s.end]) {
 		s.end++
 		s.endRunes++
 		consumed++
@@ -647,15 +608,9 @@ func unhexBraced(b string) (v rune, n int, ok bool) {
 //
 // [_A-Za-z][_0-9A-Za-z]*.
 func (s *Lexer) readName() (Token, error) {
-	for s.end < len(s.Input) {
-		r, w := s.peek()
-
-		if (r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || r == '_' {
-			s.end += w
-			s.endRunes++
-		} else {
-			break
-		}
+	for s.end < len(s.Input) && isNameContinue(s.Input[s.end]) {
+		s.end++
+		s.endRunes++
 	}
 
 	return s.makeToken(Name)
