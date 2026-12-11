@@ -221,36 +221,42 @@ func TestSchemaDescription(t *testing.T) {
 }
 
 func TestSchemaDescriptionWithQuotesAtEnd(t *testing.T) {
-	t.Run("working case - quotes followed by space at end of description", func(t *testing.T) {
-		// This case works correctly - note the space after the quote and before the closing """
-		_, err := validator.LoadSchema(validator.Prelude, &ast.Source{Name: "test", Input: `
+	t.Run("quote followed by space before closing delimiter", func(t *testing.T) {
+		schema, err := validator.LoadSchema(validator.Prelude, &ast.Source{Name: "test", Input: `
 		"""This is a "test" """
 		type Query {
 		  field: String
 		}
 		`, BuiltIn: false})
-		require.NoError(
-			t,
-			err,
-			"Schema with quotes followed by space at end of description should parse successfully",
-		)
+		require.NoError(t, err)
+		require.Equal(t, `This is a "test" `, schema.Types["Query"].Description)
 	})
 
-	t.Run("quotes at end of description", func(t *testing.T) {
-		// A newline before the closing delimiter keeps the trailing quote in the value.
+	t.Run("quote followed by newline before closing delimiter", func(t *testing.T) {
 		schema, err := validator.LoadSchema(validator.Prelude, &ast.Source{Name: "test", Input: `
-				"""This is a "test"
-				"""
-				type Query {
-				  field: String
-			}
-			`, BuiltIn: false})
-		require.NoError(
-			t,
-			err,
-			"Schema with quotes at end of description should parse successfully",
-		)
+		"""This is a "test"
+		"""
+		type Query {
+		  field: String
+		}
+		`, BuiltIn: false})
+		require.NoError(t, err)
 		require.Equal(t, `This is a "test"`, schema.Types["Query"].Description)
+	})
+
+	t.Run("quote directly before closing delimiter is rejected", func(t *testing.T) {
+		// The block string closes at the first """, so the fourth quote starts
+		// an unterminated string, as in the spec and graphql-js.
+		_, err := validator.LoadSchema(
+			validator.Prelude,
+			&ast.Source{Name: "test", Input: `"""This is a "test""""
+type Query {
+  field: String
+}
+`, BuiltIn: false},
+		)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "test:1:23")
 	})
 }
 
