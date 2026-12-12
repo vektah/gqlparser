@@ -98,10 +98,7 @@
         intArgField(intArg: 2147483648)
       }
     }
-  errors:
-    - message: "Int cannot represent non 32-bit signed integer value: 2147483648"
-      locations:
-        - {line: 3, column: 25}
+  errors: []
 - name: Int value below 32 bits
   rule: ValuesOfCorrectType
   schema: 0
@@ -111,10 +108,44 @@
         intArgField(intArg: -2147483649)
       }
     }
+  errors: []
+- name: Int value above 64 bits
+  rule: ValuesOfCorrectType
+  schema: 0
+  query: |
+    {
+      complicatedArgs {
+        intArgField(intArg: 9223372036854775808)
+      }
+    }
   errors:
-    - message: "Int cannot represent non 32-bit signed integer value: -2147483649"
+    - message: "Int cannot represent non 32-bit signed integer value: 9223372036854775808"
       locations:
         - {line: 3, column: 25}
+- name: Int value below 64 bits
+  rule: ValuesOfCorrectType
+  schema: 0
+  query: |
+    {
+      complicatedArgs {
+        intArgField(intArg: -9223372036854775809)
+      }
+    }
+  errors:
+    - message: "Int cannot represent non 32-bit signed integer value: -9223372036854775809"
+      locations:
+        - {line: 3, column: 25}
+- name: Int values at the 64-bit bounds
+  rule: ValuesOfCorrectType
+  schema: 0
+  query: |
+    {
+      complicatedArgs {
+        max: intArgField(intArg: 9223372036854775807)
+        min: intArgField(intArg: -9223372036854775808)
+      }
+    }
+  errors: []
 - name: Int values at the 32-bit bounds
   rule: ValuesOfCorrectType
   schema: 0

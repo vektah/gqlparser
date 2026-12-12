@@ -38,6 +38,13 @@ graphql-js rejects any directive redefinition, including builtins:
 
 The rationale is documented at `schema.go:96`: servers may ship directive definitions from an older or divergent spec version, and validating definition equivalence is considered more work than it's worth. The practical consequence is that a schema with a conflicting `@deprecated` or `@skip` definition loads without error.
 
+### `ValuesOfCorrectType` — `Int` literals accepted up to 64 bits
+
+graphql-js rejects an `Int` literal outside the 32-bit signed range:
+> `Int cannot represent non 32-bit signed integer value: 2147483648`
+
+gqlparser accepts any `Int` literal or default value that fits in an `int64`, and rejects one that does not with the same message. `ast.Value.Value` converts integer literals to `int64`, so 64 bits is the limit that matters to gqlparser itself. Variable values have always been accepted up to 64 bits (`validator/vars.go`), and gqlgen by default maps `Int` to Go's `int` and accepts values beyond 32 bits, enforcing the 32-bit range at runtime only when configured for compliant `Int`s. Rejecting wider literals during validation would break that default and make literals and variables disagree. Tested by the `Int value above/below 32 bits` and `64 bits` cases in `validator/spec/ValuesOfCorrectType.spec.yml` and by `schema_test.yml`'s `Int default` cases.
+
 ---
 
 ## Confirmed covered
@@ -68,6 +75,7 @@ The rationale is documented at `schema.go:96`: servers may ship directive defini
 |---|---|---|
 | `PossibleTypeExtensions` | Intentional divergence | Allows ghost types; federation use case |
 | `UniqueDirectiveNames` (builtins) | Intentional divergence | Explicit test documents the choice |
+| `ValuesOfCorrectType` (`Int` range) | Intentional divergence | 64-bit `Int` literals for servers like gqlgen |
 | `UniqueTypeNames` | Covered | — |
 | `UniqueFieldDefinitionNames` | Covered | — |
 | `UniqueArgumentDefinitionNames` | Covered | Field and directive argument lists; tested |
