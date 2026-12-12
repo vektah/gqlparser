@@ -40,10 +40,17 @@ The rationale is documented at `schema.go:96`: servers may ship directive defini
 
 ### `ValuesOfCorrectType` — `Int` literals accepted up to 64 bits
 
-graphql-js rejects an `Int` literal outside the 32-bit signed range:
+The GraphQL spec defines `Int` as a signed 32-bit value and says that an input outside that range "should" raise a _request error_ (Type System › Int › Input Coercion, unchanged from October2021 through the current draft). Appendix A reads lowercase key words as RFC 2119 ones, so this is a SHOULD, not a MUST. Values of Correct Type requires every literal to be coercible to its type, so a server that enforces the range must reject an out-of-range literal during validation.
+
+graphql-js enforces it everywhere, with this message:
 > `Int cannot represent non 32-bit signed integer value: 2147483648`
 
-gqlparser accepts any `Int` literal or default value that fits in an `int64`, and rejects one that does not with the same message. `ast.Value.Value` converts integer literals to `int64`, so 64 bits is the limit that matters to gqlparser itself. Variable values have always been accepted up to 64 bits (`validator/vars.go`), and gqlgen by default maps `Int` to Go's `int` and accepts values beyond 32 bits, enforcing the 32-bit range at runtime only when configured for compliant `Int`s. Rejecting wider literals during validation would break that default and make literals and variables disagree. Tested by the `Int value above/below 32 bits` and `64 bits` cases in `validator/spec/ValuesOfCorrectType.spec.yml` and by `schema_test.yml`'s `Int default` cases.
+Checked on 2026-12-12 against graphql-js `16.15.0` and `17.1.0`:
+
+- Both reject an out-of-range argument literal, list item or variable default during validation, and an out-of-range variable value when coercing variables.
+- `17.1.0` also rejects an out-of-range default on a schema argument or input field in `validateSchema`. `16.15.0` does not check schema defaults.
+
+gqlparser takes the 64-bit range instead, consistently: it accepts any `Int` literal, variable default or schema default that fits in an `int64` and rejects one that does not with the graphql-js message, and `validator/vars.go` accepts variable values up to 64 bits. `ast.Value.Value` converts integer literals to `int64`, so 64 bits is the limit that matters to gqlparser itself. gqlgen by default maps `Int` to Go's `int` and accepts values beyond 32 bits, enforcing the 32-bit range at runtime only when configured for compliant `Int`s. Rejecting wider values during validation would break that default. Tested by the `Int value above/below 32 bits` and `64 bits` cases in `validator/spec/ValuesOfCorrectType.spec.yml` and by `schema_test.yml`'s `Int default` cases.
 
 ---
 
@@ -75,7 +82,7 @@ gqlparser accepts any `Int` literal or default value that fits in an `int64`, an
 |---|---|---|
 | `PossibleTypeExtensions` | Intentional divergence | Allows ghost types; federation use case |
 | `UniqueDirectiveNames` (builtins) | Intentional divergence | Explicit test documents the choice |
-| `ValuesOfCorrectType` (`Int` range) | Intentional divergence | 64-bit `Int` literals for servers like gqlgen |
+| `ValuesOfCorrectType` (`Int` range) | Intentional divergence | 64-bit `Int` input, a spec SHOULD, for servers like gqlgen |
 | `UniqueTypeNames` | Covered | — |
 | `UniqueFieldDefinitionNames` | Covered | — |
 | `UniqueArgumentDefinitionNames` | Covered | Field and directive argument lists; tested |
