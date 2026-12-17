@@ -158,3 +158,37 @@ func BenchmarkFieldMerging(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkOverlappingFieldsCanBeMergedLimits measures the documents that make
+// OverlappingFieldsCanBeMerged quadratic, at its default limits. Each stops at a limit, so
+// the time per document is bounded by the limits rather than by the square of its size.
+func BenchmarkOverlappingFieldsCanBeMergedLimits(b *testing.B) {
+	schema := gqlparser.MustLoadSchema(&ast.Source{Input: overlapLimitsTestSchema})
+	ruleSet := rules.NewRules(rules.OverlappingFieldsCanBeMergedRule)
+
+	for _, document := range []struct {
+		name  string
+		query string
+	}{
+		{"repeated fields", "{ object { " + strings.Repeat("scalar ", 8_000) + "} }"},
+		{"repeated composite fields", "{ object { " + strings.Repeat("list { scalar } ", 8_000) + "} }"},
+		{"distinct fragments", distinctFragments(4_000)},
+		{"alternating arguments", alternatingArguments(4_000)},
+	} {
+		b.Run(document.name, func(b *testing.B) {
+			src := &ast.Source{Name: "bench.graphql", Input: document.query}
+			b.ReportAllocs()
+
+			for b.Loop() {
+				b.StopTimer()
+				doc, err := parser.ParseQuery(src)
+				if err != nil {
+					b.Fatal(err)
+				}
+				b.StartTimer()
+
+				validator.ValidateWithRules(schema, doc, ruleSet)
+			}
+		})
+	}
+}
