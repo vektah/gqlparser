@@ -1,6 +1,7 @@
 package rules_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -157,4 +158,69 @@ func BenchmarkFieldMerging(b *testing.B) {
 			}
 		})
 	}
+}
+
+// BenchmarkOverlappingFieldsCanBeMergedLargeDocuments measures the documents that make
+// comparing fields in pairs quadratic. Valid ones are proved in about linear time. Ones
+// with a conflict are compared in pairs and stop at the default limits, so their time is
+// bounded by the limits rather than by the square of their size.
+func BenchmarkOverlappingFieldsCanBeMergedLargeDocuments(b *testing.B) {
+	schema := gqlparser.MustLoadSchema(&ast.Source{Input: overlapLimitsTestSchema})
+	ruleSet := rules.NewRules(rules.OverlappingFieldsCanBeMergedRule)
+	const conflict = "other: object { scalar(a: 1) scalar(a: 2) }"
+
+	for _, document := range []struct {
+		name  string
+		query string
+	}{
+		{"valid/repeated fields", "{ object { " + strings.Repeat("scalar ", 8_000) + "} }"},
+		{
+			"valid/repeated composite fields",
+			"{ object { " + strings.Repeat("list { scalar } ", 8_000) + "} }",
+		},
+		{"valid/distinct fragments", distinctFragments(4_000, "")},
+		{"valid/300 fragments spread together", fragmentsSpreadTogether(300, 10)},
+		{
+			"conflicting/repeated fields",
+			"{ object { " + strings.Repeat("scalar ", 8_000) + "} " + conflict + " }",
+		},
+		{"conflicting/distinct fragments", distinctFragments(4_000, conflict)},
+		{"conflicting/alternating arguments", alternatingArguments(4_000)},
+	} {
+		b.Run(document.name, func(b *testing.B) {
+			src := &ast.Source{Name: "bench.graphql", Input: document.query}
+			b.ReportAllocs()
+
+			for b.Loop() {
+				b.StopTimer()
+				doc, err := parser.ParseQuery(src)
+				if err != nil {
+					b.Fatal(err)
+				}
+				b.StartTimer()
+
+				validator.ValidateWithRules(schema, doc, ruleSet)
+			}
+		})
+	}
+}
+
+// fragmentsSpreadTogether returns k fragments spread in one selection set, the way client
+// frameworks compose a large query from components. Each selects the shared fields scalar
+// and list { scalar } plus m fields of its own.
+func fragmentsSpreadTogether(k, m int) string {
+	var b strings.Builder
+	b.WriteString("{ object { ")
+	for i := range k {
+		fmt.Fprintf(&b, "...R%d ", i)
+	}
+	b.WriteString("} }\n")
+	for i := range k {
+		fmt.Fprintf(&b, "fragment R%d on Item { scalar list { scalar } ", i)
+		for j := range m {
+			fmt.Fprintf(&b, "f%d_%d: scalar ", i, j)
+		}
+		b.WriteString("}\n")
+	}
+	return b.String()
 }
