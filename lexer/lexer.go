@@ -201,7 +201,7 @@ func (s *Lexer) readComment() (Token, error) {
 		r, w := s.peek()
 
 		// SourceCharacter but not LineTerminator
-		if r > 0x001f || r == '\t' {
+		if r != '\n' && r != '\r' {
 			s.end += w
 			s.endRunes++
 		} else {
@@ -334,9 +334,6 @@ func (s *Lexer) readString() (Token, error) {
 		r := s.Input[s.end]
 		if r == '\n' || r == '\r' {
 			break
-		}
-		if r < 0x0020 && r != '\t' {
-			return s.makeError(`Invalid character within String: "\u%04x".`, r)
 		}
 		switch r {
 		default:
@@ -486,11 +483,6 @@ func (s *Lexer) readBlockString() (Token, error) {
 			s.end += 3
 			s.endRunes += 3
 			return t, err
-		}
-
-		// SourceCharacter
-		if r < 0x0020 && r != '\t' && r != '\n' && r != '\r' {
-			return s.makeError(`Invalid character within String: "\u%04x".`, r)
 		}
 
 		switch {

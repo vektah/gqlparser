@@ -26,6 +26,21 @@ simple tokens:
         column: 3
         value: 'foo'
 
+  - name: control characters inside a comment
+    input: "#a\u0007b\u0000c\nfoo"
+    tokens:
+      -
+        kind: COMMENT
+        start: 0
+        end: 6
+        value: "#a\u0007b\u0000c"
+      -
+        kind: NAME
+        start: 7
+        end: 10
+        line: 2
+        value: 'foo'
+
   - name: records line and column with comments
     input: "\n\n\n#foo\n  #bar\n  foo\n"
     tokens:
@@ -349,21 +364,30 @@ lex reports useful string errors:
 
   - name: control characters
     input: "\"contains unescaped \u0007 control char\""
-    error:
-      message: 'Invalid character within String: "\u0007".'
-      locations: [{ line: 1, column: 21 }]
+    tokens:
+      -
+        kind: STRING
+        start: 0
+        end: 35
+        value: "contains unescaped \u0007 control char"
 
   - name: null byte
     input: "\"null-byte is not \u0000 end of file\""
-    error:
-      message: 'Invalid character within String: "\u0000".'
-      locations: [{ line: 1, column: 19 }]
+    tokens:
+      -
+        kind: STRING
+        start: 0
+        end: 32
+        value: "null-byte is not \u0000 end of file"
 
-  - name: control character codepoint reported in hex
-    input: "\"contains \u000e sub char\""
-    error:
-      message: 'Invalid character within String: "\u000e".'
-      locations: [{ line: 1, column: 11 }]
+  - name: other control characters
+    input: "\"contains \u000e sub char \u007f\""
+    tokens:
+      -
+        kind: STRING
+        start: 0
+        end: 23
+        value: "contains \u000e sub char \u007f"
 
   - name: unterminated newline
     input: "\"multi\nline\""
@@ -617,15 +641,21 @@ lex reports useful block string errors:
 
   - name: unescaped control characters
     input: "\"\"\"contains unescaped \u0007 control char\"\"\""
-    error:
-      message: 'Invalid character within String: "\u0007".'
-      locations: [{ line: 1, column: 23 }]
+    tokens:
+      -
+        kind: BLOCK_STRING
+        start: 0
+        end: 39
+        value: "contains unescaped \u0007 control char"
 
   - name: null byte
     input: "\"\"\"null-byte is not \u0000 end of file\"\"\""
-    error:
-      message: 'Invalid character within String: "\u0000".'
-      locations: [{ line: 1, column: 21 }]
+    tokens:
+      -
+        kind: BLOCK_STRING
+        start: 0
+        end: 36
+        value: "null-byte is not \u0000 end of file"
 
 lexes numbers:
   - name: integer
