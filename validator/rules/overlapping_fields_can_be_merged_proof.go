@@ -182,50 +182,6 @@ func (p *fieldMergeProver) resolved(group []*ast.Field) bool {
 	return true
 }
 
-// collectFieldGroups merges the fields of sets, including those of inline fragments and
-// spread fragments, into groups that share a response name, in the order the names first
-// appear. Each fragment is merged once, and undefined fragments are skipped, as the
-// pairwise rule skips them.
-func collectFieldGroups(sets []ast.SelectionSet) [][]*ast.Field {
-	var groups [][]*ast.Field
-	index := make(map[string]int)
-	merged := make(map[string]bool)
-
-	var collect func(set ast.SelectionSet)
-	collect = func(set ast.SelectionSet) {
-		for _, selection := range set {
-			switch selection := selection.(type) {
-			case *ast.Field:
-				responseName := selection.Name
-				if selection.Alias != "" {
-					responseName = selection.Alias
-				}
-				i, ok := index[responseName]
-				if !ok {
-					i = len(groups)
-					index[responseName] = i
-					groups = append(groups, nil)
-				}
-				groups[i] = append(groups[i], selection)
-
-			case *ast.InlineFragment:
-				collect(selection.SelectionSet)
-
-			case *ast.FragmentSpread:
-				if selection.Definition == nil || merged[selection.Name] {
-					continue
-				}
-				merged[selection.Name] = true
-				collect(selection.Definition.SelectionSet)
-			}
-		}
-	}
-	for _, set := range sets {
-		collect(set)
-	}
-	return groups
-}
-
 // partitionByParent splits group into the fields that could apply to the same object: one
 // partition per object type, holding the fields under it and every field under an
 // interface or union. With no field under an object type, the fields under interfaces and
