@@ -49,6 +49,10 @@ func TestFieldMergeProver(t *testing.T) {
 			query: `{ dog { name name name } }`,
 			want:  true,
 		},
+		"aliases make separate response names": {
+			query: `{ dog { a: name b: name } }`,
+			want:  true,
+		},
 		"alias for two different fields": {
 			query: `{ dog { x: name x: barks } }`,
 		},
@@ -112,6 +116,20 @@ func TestFieldMergeProver(t *testing.T) {
 				{ person { ...F } }
 				fragment F on Person { pets { owner { ...F } } }
 			`,
+		},
+		// Merging the fragment the first time stops it being merged again, so this ends,
+		// and with no fields there is nothing to conflict. NoFragmentCyclesRule reports it.
+		"fragment spreading itself": {
+			query: `
+				{ person { ...A } }
+				fragment A on Person { ...A }
+			`,
+			want: true,
+		},
+		// The fields after an undefined fragment must still be collected. Stopping at the
+		// fragment would miss this conflict and prove a document the pairwise rule rejects.
+		"conflict after an undefined fragment": {
+			query: `{ dog { ...Unknown x: name x: barks } }`,
 		},
 		// Left to the pairwise rule, which FieldsOnCorrectTypeRule runs alongside.
 		"unknown field": {
