@@ -725,7 +725,7 @@ func (m *overlappingFieldsCanBeMergedManager) findConflict(
 	}
 
 	if fieldA.Definition != nil && fieldB.Definition != nil &&
-		doTypesConflict(m.walker, fieldA.Definition.Type, fieldB.Definition.Type) {
+		doTypesConflict(m.walker.Schema, fieldA.Definition.Type, fieldB.Definition.Type) {
 		return m.countConflict(&ConflictMessage{
 			ResponseName: fieldNameA,
 			Message: fmt.Sprintf(
@@ -819,18 +819,18 @@ func childrenSortedByName(children ast.ChildValueList) ast.ChildValueList {
 // doTypesConflict reports whether two types could not both apply to a value at once.
 // Two composite types are ignored, as their individual field types are compared later
 // recursively. However, list and non-null wrappers must match.
-func doTypesConflict(walker *Walker, type1, type2 *ast.Type) bool {
+func doTypesConflict(schema *ast.Schema, type1, type2 *ast.Type) bool {
 	// A list's own non-null flag sits next to its Elem rather than wrapping it,
 	// so both have to match before recursing into the item types.
 	if type1.NonNull != type2.NonNull || (type1.Elem == nil) != (type2.Elem == nil) {
 		return true
 	}
 	if type1.Elem != nil {
-		return doTypesConflict(walker, type1.Elem, type2.Elem)
+		return doTypesConflict(schema, type1.Elem, type2.Elem)
 	}
 
-	t1 := walker.Schema.Types[type1.NamedType]
-	t2 := walker.Schema.Types[type2.NamedType]
+	t1 := schema.Types[type1.NamedType]
+	t2 := schema.Types[type2.NamedType]
 	// A leaf has no subfields to compare later, so a mismatch involving one
 	// has to be caught here, even when the other type is composite.
 	if t1.IsLeafType() || t2.IsLeafType() {
