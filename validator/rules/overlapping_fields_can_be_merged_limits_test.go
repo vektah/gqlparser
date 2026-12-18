@@ -35,16 +35,16 @@ func alternatingArguments(n int) string {
 	return b.String()
 }
 
-// distinctFragments returns n fragments spread together, each only spreading Leaf. No
-// pair of fields is compared and no response name is looked up, but every pair of
-// fragments is considered.
-func distinctFragments(n int) string {
+// distinctFragments returns n fragments spread together, each only spreading Leaf, with
+// siblings selected after them. Compared in pairs, no pair of fields is compared and no
+// response name is looked up, but every pair of fragments is considered.
+func distinctFragments(n int, siblings string) string {
 	var b strings.Builder
 	b.WriteString("{ object { ")
 	for i := range n {
 		fmt.Fprintf(&b, "...F%d ", i)
 	}
-	b.WriteString("} }\nfragment Leaf on Item { scalar }\n")
+	fmt.Fprintf(&b, "} %s }\nfragment Leaf on Item { scalar }\n", siblings)
 	for i := range n {
 		fmt.Fprintf(&b, "fragment F%d on Item { ...Leaf }\n", i)
 	}
@@ -58,15 +58,23 @@ func TestOverlappingFieldsCanBeMergedLimits(t *testing.T) {
 		limits       rules.OverlappingFieldsCanBeMergedLimits
 		wantMessages []string
 	}{
-		// Three copies of scalar make three pairs, so three comparisons.
-		"exactly the comparison limit": {
+		// The prover proves this, so the limits on comparing in pairs never apply.
+		"proved document ignores the comparison limit": {
 			query:  `{ object { scalar scalar scalar } }`,
-			limits: rules.OverlappingFieldsCanBeMergedLimits{MaxComparisons: 3},
+			limits: rules.OverlappingFieldsCanBeMergedLimits{MaxComparisons: 1},
+		},
+		// The conflict means the prover cannot prove this, so it is compared in pairs:
+		// three copies of scalar make three pairs, so three comparisons.
+		"exactly the comparison limit": {
+			query:        `{ object { scalar scalar scalar(a: 1) } }`,
+			limits:       rules.OverlappingFieldsCanBeMergedLimits{MaxComparisons: 3},
+			wantMessages: []string{differingArguments, differingArguments},
 		},
 		"one comparison over the limit": {
-			query:  `{ object { scalar scalar scalar } }`,
+			query:  `{ object { scalar scalar scalar(a: 1) } }`,
 			limits: rules.OverlappingFieldsCanBeMergedLimits{MaxComparisons: 2},
 			wantMessages: []string{
+				differingArguments,
 				"Validation of overlapping fields stopped: the document exceeds the comparison limit of 2.",
 			},
 		},
@@ -74,22 +82,31 @@ func TestOverlappingFieldsCanBeMergedLimits(t *testing.T) {
 		// scalar pair make three comparisons. Stopping on the third, deep inside comparing
 		// the subfields, must still leave the document invalid.
 		"stops inside a comparison of subfields": {
-			query:  `{ object { list { scalar } list { scalar } } }`,
+			query:  `{ object { list { scalar } list { scalar(a: 1) } } }`,
 			limits: rules.OverlappingFieldsCanBeMergedLimits{MaxComparisons: 2},
 			wantMessages: []string{
 				"Validation of overlapping fields stopped: the document exceeds the comparison limit of 2.",
 			},
 		},
-		// 2,000 copies make about 2,000,000 pairs, over the default of 1,000,000.
-		"default comparison limit stops repeated fields": {
+		// 2,000 copies would make about 2,000,000 pairs, but the prover proves them.
+		"repeated fields are proved": {
 			query: "{ object { " + strings.Repeat("scalar ", 2_000) + "} }",
+		},
+		// A conflict elsewhere sends the document to the pairwise comparison, which then
+		// stops at the default limit of 1,000,000 inside the repeated fields.
+		"default comparison limit stops repeated fields": {
+			query: "{ object { " + strings.Repeat("scalar ", 2_000) + "} " +
+				"other: object { scalar(a: 1) scalar(a: 2) } }",
 			wantMessages: []string{
 				"Validation of overlapping fields stopped: the document exceeds the comparison limit of 1000000.",
 			},
 		},
+		"distinct fragments are proved": {
+			query: distinctFragments(2_000, ""),
+		},
 		// Only counting the pairs of fragments considered stops this.
 		"default comparison limit stops distinct fragments": {
-			query: distinctFragments(2_000),
+			query: distinctFragments(2_000, "other: object { scalar(a: 1) scalar(a: 2) }"),
 			wantMessages: []string{
 				"Validation of overlapping fields stopped: the document exceeds the comparison limit of 1000000.",
 			},
@@ -151,20 +168,34 @@ func TestOverlappingFieldsCanBeMergedLimits(t *testing.T) {
 	}
 }
 
-// TestDefaultRulesLimitOverlappingFields checks that the default rule set is protected
-// without any configuration.
-func TestDefaultRulesLimitOverlappingFields(t *testing.T) {
+// TestDefaultRulesOverlappingFields checks that the default rule set proves large valid
+// documents and limits the work on large invalid ones, without any configuration.
+func TestDefaultRulesOverlappingFields(t *testing.T) {
 	schema := gqlparser.MustLoadSchema(&ast.Source{Input: overlapLimitsTestSchema})
-	doc, err := parser.ParseQuery(&ast.Source{Input: distinctFragments(2_000)})
-	require.NoError(t, err)
+	cases := map[string]struct {
+		query        string
+		wantMessages []string
+	}{
+		"valid": {
+			query: distinctFragments(2_000, ""),
+		},
+		"conflicting": {
+			query: distinctFragments(2_000, "other: object { scalar(a: 1) scalar(a: 2) }"),
+			wantMessages: []string{
+				"Validation of overlapping fields stopped: the document exceeds the comparison limit of 1000000.",
+			},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			doc, err := parser.ParseQuery(&ast.Source{Input: tc.query})
+			require.NoError(t, err)
 
-	errs := validator.ValidateWithRules(schema, doc, rules.NewDefaultRules())
-
-	require.Len(t, errs, 1)
-	require.Equal(t, "OverlappingFieldsCanBeMerged", errs[0].Rule)
-	require.Equal(
-		t,
-		"Validation of overlapping fields stopped: the document exceeds the comparison limit of 1000000.",
-		errs[0].Message,
-	)
+			var messages []string
+			for _, err := range validator.ValidateWithRules(schema, doc, rules.NewDefaultRules()) {
+				messages = append(messages, err.Message)
+			}
+			require.Equal(t, tc.wantMessages, messages)
+		})
+	}
 }

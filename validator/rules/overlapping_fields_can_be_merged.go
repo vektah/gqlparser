@@ -13,17 +13,21 @@ import (
 
 // OverlappingFieldsCanBeMergedRule reports fields that share a response name but cannot
 // be merged into one. It uses the default OverlappingFieldsCanBeMergedLimits.
+//
+// It first tries to prove each operation and fragment definition in about linear time, and
+// only compares the fields of one it cannot prove in pairs, as graphql-js does, to find
+// and report the conflicts. Its errors are the ones comparing in pairs always gave.
 var OverlappingFieldsCanBeMergedRule = NewOverlappingFieldsCanBeMergedRule(
 	OverlappingFieldsCanBeMergedLimits{},
 )
 
 const (
 	// defaultMaxOverlapComparisons is the default for
-	// OverlappingFieldsCanBeMergedLimits.MaxComparisons. Spreading many fragments in one
-	// selection set is how a legitimate document most often grows expensive to check:
-	// k fragments cost about k²/2 comparisons, so this admits about 340 of them. The
-	// documents BenchmarkOverlappingFieldsCanBeMergedLimits measures reach the limit in
-	// 70 to 140 ms on an Apple M1 Pro.
+	// OverlappingFieldsCanBeMergedLimits.MaxComparisons. Only definitions the prover
+	// cannot prove are compared in pairs, and those already fail validation, so this only
+	// decides how much work goes into finding their conflicts. The conflicting documents
+	// BenchmarkOverlappingFieldsCanBeMergedLargeDocuments measures reach it in 75 to
+	// 135 ms on an Apple M1 Pro.
 	defaultMaxOverlapComparisons = 1_000_000
 	// defaultMaxOverlapConflicts is the default for
 	// OverlappingFieldsCanBeMergedLimits.MaxConflicts. It matches the 100 errors at which
@@ -32,17 +36,17 @@ const (
 )
 
 // OverlappingFieldsCanBeMergedLimits bounds the work OverlappingFieldsCanBeMergedRule does
-// on one document. Checking that fields can be merged compares fields that share a
-// response name in pairs, so its cost grows with the square of the document, and a
-// document of a few tens of kilobytes can otherwise take seconds to check and produce
-// millions of errors.
+// comparing fields in pairs, which it does for the operations and fragment definitions it
+// cannot prove. Those are ones with a conflict, or with a field, type or fragment cycle
+// that other rules reject, so the limits never reject a valid document. Comparing in pairs
+// costs the square of the document, and without limits a document of a few tens of
+// kilobytes with one conflict can take seconds to check and produce millions of errors.
 //
 // A zero field takes its default, so the zero value gives the default limits. A negative
 // field means no limit.
 //
 // When either limit is reached, the rule stops checking the document and reports one
-// error saying so, after any conflicts it found first. The document is then invalid,
-// though it might not have been had it been checked to the end.
+// error saying so, after any conflicts it found first.
 type OverlappingFieldsCanBeMergedLimits struct {
 	// MaxComparisons bounds the comparisons made while checking one document. One pair
 	// of fields compared, one pair of fragments or of fields and a fragment considered,
@@ -58,12 +62,28 @@ type OverlappingFieldsCanBeMergedLimits struct {
 // given limits. Its name is the same, so it can replace that rule with
 // Rules.ReplaceRule.
 func NewOverlappingFieldsCanBeMergedRule(limits OverlappingFieldsCanBeMergedLimits) Rule {
+	return newOverlappingFieldsCanBeMergedRule(limits, func(schema *ast.Schema) rootProver {
+		return newFieldMergeProver(schema).provesNoConflicts
+	})
+}
+
+// rootProver reports whether it can prove that the fields within an operation or fragment
+// definition, and within every selection set nested in it, can all be merged.
+type rootProver func(root ast.SelectionSet) bool
+
+// newOverlappingFieldsCanBeMergedRule returns the rule with the given limits, proving each
+// operation and fragment definition with a prover from newProver before falling back to
+// comparing its fields in pairs.
+func newOverlappingFieldsCanBeMergedRule(
+	limits OverlappingFieldsCanBeMergedLimits,
+	newProver func(schema *ast.Schema) rootProver,
+) Rule {
 	limits.MaxComparisons = limitOrDefault(limits.MaxComparisons, defaultMaxOverlapComparisons)
 	limits.MaxConflicts = limitOrDefault(limits.MaxConflicts, defaultMaxOverlapConflicts)
 	return Rule{
 		Name: "OverlappingFieldsCanBeMerged",
 		RuleFunc: func(observers *Events, addError AddErrFunc) {
-			ruleFuncOverlappingFieldsCanBeMerged(observers, addError, limits)
+			ruleFuncOverlappingFieldsCanBeMerged(observers, addError, limits, newProver)
 		},
 	}
 }
@@ -72,6 +92,7 @@ func ruleFuncOverlappingFieldsCanBeMerged(
 	observers *Events,
 	addError AddErrFunc,
 	limits OverlappingFieldsCanBeMergedLimits,
+	newProver func(schema *ast.Schema) rootProver,
 ) {
 	/**
 	 * Algorithm:
@@ -138,8 +159,40 @@ func ruleFuncOverlappingFieldsCanBeMerged(
 		),
 	}
 
+	// The walk is post-order: every field and inline fragment in an operation or fragment
+	// definition is visited before the definition itself, and only then has the walker
+	// resolved everything the definition reaches. So the selection sets the pairwise
+	// comparison would check are queued until their definition is visited. If the prover
+	// proves the definition, they are dropped; otherwise they are checked in the order
+	// they were visited, so the errors are the ones the pairwise comparison always gave.
+	var prove rootProver
+	var queued []queuedSelectionSet
+	queue := func(selectionSet ast.SelectionSet, position *ast.Position) {
+		if len(selectionSet) > 0 {
+			queued = append(queued, queuedSelectionSet{selectionSet, position})
+		}
+	}
+	checkDefinition := func(
+		walker *Walker,
+		selectionSet ast.SelectionSet,
+		position *ast.Position,
+	) {
+		queue(selectionSet, position)
+		// One prover per document, so its caches serve every definition in it. It is made
+		// here because the schema is only known once the walk has started.
+		if prove == nil {
+			prove = newProver(walker.Schema)
+		}
+		if !prove(selectionSet) {
+			for _, q := range queued {
+				m.report(walker, addError, q.selectionSet, q.position)
+			}
+		}
+		queued = queued[:0]
+	}
+
 	observers.OnOperation(func(walker *Walker, operation *ast.OperationDefinition) {
-		m.report(walker, addError, operation.SelectionSet, operation.Position)
+		checkDefinition(walker, operation.SelectionSet, operation.Position)
 	})
 	observers.OnField(func(walker *Walker, field *ast.Field) {
 		if walker.CurrentOperation == nil {
@@ -147,14 +200,21 @@ func ruleFuncOverlappingFieldsCanBeMerged(
 			// processing FragmentDefinition referenced from Operation
 			return
 		}
-		m.report(walker, addError, field.SelectionSet, field.Position)
+		queue(field.SelectionSet, field.Position)
 	})
 	observers.OnInlineFragment(func(walker *Walker, inlineFragment *ast.InlineFragment) {
-		m.report(walker, addError, inlineFragment.SelectionSet, inlineFragment.Position)
+		queue(inlineFragment.SelectionSet, inlineFragment.Position)
 	})
 	observers.OnFragment(func(walker *Walker, fragment *ast.FragmentDefinition) {
-		m.report(walker, addError, fragment.SelectionSet, fragment.Position)
+		checkDefinition(walker, fragment.SelectionSet, fragment.Position)
 	})
+}
+
+// queuedSelectionSet is a selection set waiting for its operation or fragment definition
+// to be proved, and the position its errors are reported at.
+type queuedSelectionSet struct {
+	selectionSet ast.SelectionSet
+	position     *ast.Position
 }
 
 // limitOrDefault returns limit, or def when limit is zero.
