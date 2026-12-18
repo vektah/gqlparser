@@ -58,3 +58,25 @@ func TestBracedUnicodeEscapeDecodes(t *testing.T) {
 		}
 	})
 }
+
+// TestReadTokenReachesEOFOrError checks that lexing any input runs to EOF or stops at an
+// error, without panicking and without looping.
+//
+// The parser stops at its first unexpected token, so a property over ParseQuery seldom lexes
+// as far as the end of its input, which is where the lexer's lookaheads can overrun. Reading
+// tokens directly reaches the end of every input that lexes cleanly. Every token, comments
+// included, consumes at least one byte, so more tokens than bytes means the lexer is stuck.
+func TestReadTokenReachesEOFOrError(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		input := syntaxFragments().Draw(t, "input")
+
+		l := lexer.New(&ast.Source{Name: "property.graphql", Input: input})
+		for range len(input) + 1 {
+			tok, err := l.ReadToken()
+			if err != nil || tok.Kind == lexer.EOF {
+				return
+			}
+		}
+		t.Fatalf("lexing %q read more tokens than it has bytes without reaching EOF", input)
+	})
+}

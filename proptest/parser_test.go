@@ -1,6 +1,7 @@
 package proptest
 
 import (
+	"strings"
 	"testing"
 
 	"pgregory.net/rapid"
@@ -32,17 +33,7 @@ func TestParseQueryAlwaysReturnsADocument(t *testing.T) {
 			}),
 			// Fragments of real syntax are far likelier to reach the parser's interesting
 			// paths than random bytes, which it rejects at the first token.
-			rapid.Custom(func(t *rapid.T) string {
-				pieces := rapid.SliceOfN(rapid.SampledFrom([]string{
-					"{", "}", "(", ")", "[", "]", "...", "on", "query", "fragment", "$v",
-					":", ",", "@dir", `"s"`, `"""`, "1", "a", "...F", "!", "=", "|", "&",
-				}), 0, 12).Draw(t, "pieces")
-				out := ""
-				for _, piece := range pieces {
-					out += piece + " "
-				}
-				return out
-			}),
+			syntaxFragments(),
 		).Draw(t, "input")
 
 		doc, err := parser.ParseQuery(&ast.Source{Name: "property.graphql", Input: input})
@@ -50,5 +41,28 @@ func TestParseQueryAlwaysReturnsADocument(t *testing.T) {
 		if doc == nil {
 			t.Fatalf("parsing %q returned no document; error was %v", input, err)
 		}
+	})
+}
+
+// syntaxFragments draws pieces of GraphQL syntax run together and cut off at an arbitrary
+// byte, so the input can end in the middle of a token or of the whitespace between tokens.
+//
+// The lexer looks ahead past the current byte in several places — for the rest of a spread or
+// a block string quote, for the newline after a carriage return, for the two bytes after a
+// byte-order mark's 0xef — and each of those lookaheads must stop at the end of the input.
+// Joining whole pieces with a separator after each one never ends the input there, so the
+// pieces carry their own whitespace and the cut lands anywhere, including partway through a
+// multi-byte piece.
+func syntaxFragments() *rapid.Generator[string] {
+	return rapid.Custom(func(t *rapid.T) string {
+		pieces := rapid.SliceOfN(rapid.SampledFrom([]string{
+			"{", "}", "(", ")", "[", "]", "...", "on", "query", "fragment", "$v",
+			":", ",", "@dir", `"s"`, `""`, `"""`, "1", "a", "...F", "!", "=", "|", "&",
+			" ", "\n", "\r", "\r\n", "\t", "#c", "\xef\xbb\xbf",
+		}), 0, 16).Draw(t, "pieces")
+		out := strings.Join(pieces, "")
+		// Count the cut from the end: rapid favours small values, and a short drop leaves the
+		// input ending inside or right after its last piece.
+		return out[:len(out)-rapid.IntRange(0, len(out)).Draw(t, "drop")]
 	})
 }
