@@ -38,9 +38,11 @@ const (
 // OverlappingFieldsCanBeMergedLimits bounds the work OverlappingFieldsCanBeMergedRule does
 // comparing fields in pairs, which it does for the operations and fragment definitions it
 // cannot prove. Those are ones with a conflict, or with a field, type or fragment cycle
-// that other rules reject, so the limits never reject a valid document. Comparing in pairs
-// costs the square of the document, and without limits a document of a few tens of
-// kilobytes with one conflict can take seconds to check and produce millions of errors.
+// that other rules reject. Definitions too small to be worth proving are compared in pairs
+// too, at a cost of at most a few thousand comparisons, so the default limits never reject
+// a valid document; a MaxComparisons below a few thousand could. Comparing in pairs costs
+// the square of the document, and without limits a document of a few tens of kilobytes
+// with one conflict can take seconds to check and produce millions of errors.
 //
 // A zero field takes its default, so the zero value gives the default limits. A negative
 // field means no limit.
@@ -62,9 +64,30 @@ type OverlappingFieldsCanBeMergedLimits struct {
 // given limits. Its name is the same, so it can replace that rule with
 // Rules.ReplaceRule.
 func NewOverlappingFieldsCanBeMergedRule(limits OverlappingFieldsCanBeMergedLimits) Rule {
-	return newOverlappingFieldsCanBeMergedRule(limits, func(schema *ast.Schema) rootProver {
-		return newFieldMergeProver(schema).provesNoConflicts
+	return newOverlappingFieldsCanBeMergedRule(limits, proofStrategy{
+		newProver: func(schema *ast.Schema) rootProver {
+			return newFieldMergeProver(schema).provesNoConflicts
+		},
+		minSelections: minSelectionsToProve,
 	})
+}
+
+// minSelectionsToProve is how many selections a definition needs before the rule tries to
+// prove it. The prover's cost is linear but has a fixed part that, for a definition of a few
+// dozen selections, is more than comparing them in pairs, which is at most a few thousand
+// comparisons below this size. Selections are fields, inline fragments and fragment spreads
+// the walker visits for the definition: counting fragment spreads matters, since spreading
+// many fragments together is quadratic in pairs even when they hold few fields.
+const minSelectionsToProve = 64
+
+// proofStrategy is how the rule decides whether to prove a definition before comparing its
+// fields in pairs.
+type proofStrategy struct {
+	// newProver makes the prover for a document.
+	newProver func(schema *ast.Schema) rootProver
+	// minSelections is how many selections a definition needs before it is proved rather
+	// than compared in pairs straight away.
+	minSelections int
 }
 
 // rootProver reports whether it can prove that the fields within an operation or fragment
@@ -72,18 +95,18 @@ func NewOverlappingFieldsCanBeMergedRule(limits OverlappingFieldsCanBeMergedLimi
 type rootProver func(root ast.SelectionSet) bool
 
 // newOverlappingFieldsCanBeMergedRule returns the rule with the given limits, proving each
-// operation and fragment definition with a prover from newProver before falling back to
+// large enough operation and fragment definition as strategy says before falling back to
 // comparing its fields in pairs.
 func newOverlappingFieldsCanBeMergedRule(
 	limits OverlappingFieldsCanBeMergedLimits,
-	newProver func(schema *ast.Schema) rootProver,
+	strategy proofStrategy,
 ) Rule {
 	limits.MaxComparisons = limitOrDefault(limits.MaxComparisons, defaultMaxOverlapComparisons)
 	limits.MaxConflicts = limitOrDefault(limits.MaxConflicts, defaultMaxOverlapConflicts)
 	return Rule{
 		Name: "OverlappingFieldsCanBeMerged",
 		RuleFunc: func(observers *Events, addError AddErrFunc) {
-			ruleFuncOverlappingFieldsCanBeMerged(observers, addError, limits, newProver)
+			ruleFuncOverlappingFieldsCanBeMerged(observers, addError, limits, strategy)
 		},
 	}
 }
@@ -92,7 +115,7 @@ func ruleFuncOverlappingFieldsCanBeMerged(
 	observers *Events,
 	addError AddErrFunc,
 	limits OverlappingFieldsCanBeMergedLimits,
-	newProver func(schema *ast.Schema) rootProver,
+	strategy proofStrategy,
 ) {
 	/**
 	 * Algorithm:
@@ -152,6 +175,7 @@ func ruleFuncOverlappingFieldsCanBeMerged(
 	m := &overlappingFieldsCanBeMergedManager{
 		maxComparisons:                 limits.MaxComparisons,
 		maxConflicts:                   limits.MaxConflicts,
+		strategy:                       strategy,
 		comparedFieldsAndFragmentPairs: newOrderedPairSet[*sequentialFieldsMap, string](),
 		comparedFragmentPairs:          pairSet{pairs: newOrderedPairSet[string, string]()},
 		cachedFieldsAndFragmentNames: make(
@@ -159,54 +183,27 @@ func ruleFuncOverlappingFieldsCanBeMerged(
 		),
 	}
 
-	// The walk is post-order: every field and inline fragment in an operation or fragment
-	// definition is visited before the definition itself, and only then has the walker
-	// resolved everything the definition reaches. So the selection sets the pairwise
-	// comparison would check are queued until their definition is visited. If the prover
-	// proves the definition, they are dropped; otherwise they are checked in the order
-	// they were visited, so the errors are the ones the pairwise comparison always gave.
-	var prove rootProver
-	var queued []queuedSelectionSet
-	queue := func(selectionSet ast.SelectionSet, position *ast.Position) {
-		if len(selectionSet) > 0 {
-			queued = append(queued, queuedSelectionSet{selectionSet, position})
-		}
-	}
-	checkDefinition := func(
-		walker *Walker,
-		selectionSet ast.SelectionSet,
-		position *ast.Position,
-	) {
-		queue(selectionSet, position)
-		// One prover per document, so its caches serve every definition in it. It is made
-		// here because the schema is only known once the walk has started.
-		if prove == nil {
-			prove = newProver(walker.Schema)
-		}
-		if !prove(selectionSet) {
-			for _, q := range queued {
-				m.report(walker, addError, q.selectionSet, q.position)
-			}
-		}
-		queued = queued[:0]
-	}
-
 	observers.OnOperation(func(walker *Walker, operation *ast.OperationDefinition) {
-		checkDefinition(walker, operation.SelectionSet, operation.Position)
+		m.checkDefinition(walker, addError, operation.SelectionSet, operation.Position)
 	})
 	observers.OnField(func(walker *Walker, field *ast.Field) {
+		m.selections++
 		if walker.CurrentOperation == nil {
 			// When checking both Operation and Fragment, errors are duplicated when
 			// processing FragmentDefinition referenced from Operation
 			return
 		}
-		queue(field.SelectionSet, field.Position)
+		m.check(walker, addError, field.SelectionSet, field.Position)
 	})
 	observers.OnInlineFragment(func(walker *Walker, inlineFragment *ast.InlineFragment) {
-		queue(inlineFragment.SelectionSet, inlineFragment.Position)
+		m.selections++
+		m.check(walker, addError, inlineFragment.SelectionSet, inlineFragment.Position)
+	})
+	observers.OnFragmentSpread(func(*Walker, *ast.FragmentSpread) {
+		m.selections++
 	})
 	observers.OnFragment(func(walker *Walker, fragment *ast.FragmentDefinition) {
-		checkDefinition(walker, fragment.SelectionSet, fragment.Position)
+		m.checkDefinition(walker, addError, fragment.SelectionSet, fragment.Position)
 	})
 }
 
@@ -389,6 +386,19 @@ type overlappingFieldsCanBeMergedManager struct {
 	// still checking. Once it is set, every comparison returns without doing anything.
 	stop string
 
+	// strategy says when to prove a definition, and prove is the document's prover, made
+	// when the first definition large enough to prove is visited, since the schema is only
+	// known once the walk has started. One prover serves every definition, so its caches
+	// do too.
+	strategy proofStrategy
+	prove    rootProver
+	// selections counts what the walker has visited since the last definition, which is
+	// what belongs to the next one, since the walk is post-order.
+	selections int
+	// queued holds, in the order they were visited, the selection sets of a definition
+	// that has grown large enough to prove, until the definition is visited.
+	queued []queuedSelectionSet
+
 	// per walker.
 	//
 	// comparedFieldsAndFragmentPairs is keyed on the set of fields as well as the
@@ -401,6 +411,57 @@ type overlappingFieldsCanBeMergedManager struct {
 	comparedFieldsAndFragmentPairs orderedPairSet[*sequentialFieldsMap, string]
 	comparedFragmentPairs          pairSet
 	cachedFieldsAndFragmentNames   map[selectionSetKey]*fieldsAndFragmentNames
+}
+
+// check compares the fields within selectionSet in pairs straight away while its definition
+// is still smaller than strategy.minSelections, as the rule always did, and otherwise queues
+// it until the definition can be proved. The walk is post-order, so everything selectionSet
+// reaches has been visited and counted by now: checking straight away costs no more than
+// comparing a small definition in pairs, and a small definition never allocates a queue.
+func (m *overlappingFieldsCanBeMergedManager) check(
+	walker *Walker,
+	addError AddErrFunc,
+	selectionSet ast.SelectionSet,
+	position *ast.Position,
+) {
+	if m.selections < m.strategy.minSelections {
+		m.report(walker, addError, selectionSet, position)
+		return
+	}
+	if len(selectionSet) > 0 {
+		m.queued = append(m.queued, queuedSelectionSet{selectionSet, position})
+	}
+}
+
+// checkDefinition checks an operation or fragment definition, whose fields and inline
+// fragments have all been visited by now. A small one is compared in pairs. A larger one is
+// proved; if the prover cannot prove it, its queued selection sets and then its own are
+// compared in pairs, in the order they were visited. Either way the errors, and their
+// order, are the ones comparing in pairs always gave: a selection set checked before the
+// definition grew large has no conflict if the definition is proved.
+func (m *overlappingFieldsCanBeMergedManager) checkDefinition(
+	walker *Walker,
+	addError AddErrFunc,
+	selectionSet ast.SelectionSet,
+	position *ast.Position,
+) {
+	small := m.selections < m.strategy.minSelections
+	m.selections = 0
+	if small {
+		m.report(walker, addError, selectionSet, position)
+		return
+	}
+
+	if m.prove == nil {
+		m.prove = m.strategy.newProver(walker.Schema)
+	}
+	if !m.prove(selectionSet) {
+		for _, q := range m.queued {
+			m.report(walker, addError, q.selectionSet, q.position)
+		}
+		m.report(walker, addError, selectionSet, position)
+	}
+	m.queued = m.queued[:0]
 }
 
 // report adds an error for each conflict within selectionSet. If the rule stops while

@@ -58,10 +58,18 @@ func TestOverlappingFieldsCanBeMergedLimits(t *testing.T) {
 		limits       rules.OverlappingFieldsCanBeMergedLimits
 		wantMessages []string
 	}{
-		// The prover proves this, so the limits on comparing in pairs never apply.
+		// Large enough to be proved, so the limits on comparing in pairs never apply.
 		"proved document ignores the comparison limit": {
-			query:  `{ object { scalar scalar scalar } }`,
+			query:  "{ object { " + strings.Repeat("scalar ", 100) + "} }",
 			limits: rules.OverlappingFieldsCanBeMergedLimits{MaxComparisons: 1},
+		},
+		// Too small to be worth proving, so it is compared in pairs, and that counts.
+		"small document is compared in pairs": {
+			query:  `{ object { scalar scalar scalar } }`,
+			limits: rules.OverlappingFieldsCanBeMergedLimits{MaxComparisons: 2},
+			wantMessages: []string{
+				"Validation of overlapping fields stopped: the document exceeds the comparison limit of 2.",
+			},
 		},
 		// The conflict means the prover cannot prove this, so it is compared in pairs:
 		// three copies of scalar make three pairs, so three comparisons.

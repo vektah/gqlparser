@@ -25,16 +25,20 @@ import (
 func TestFieldMergeProverAgreesWithPairwise(t *testing.T) {
 	schema := gqlparser.MustLoadSchema(&ast.Source{Input: proofTestSchema})
 	limits := rules.OverlappingFieldsCanBeMergedLimits{MaxComparisons: -1, MaxConflicts: -1}
-	withProver := rules.NewRules(rules.NewOverlappingFieldsCanBeMergedRule(limits))
+	// Proving every definition tests the prover. A threshold of 8 makes many documents
+	// cross it partway through a definition, which tests checking the start of a
+	// definition straight away and queuing the rest.
+	proveAll := rules.NewRules(rules.NewProvingOverlappingFieldsCanBeMergedRule(limits, 0))
+	proveFrom8 := rules.NewRules(rules.NewProvingOverlappingFieldsCanBeMergedRule(limits, 8))
 	pairwise := rules.NewRules(rules.NewPairwiseOverlappingFieldsCanBeMergedRule(limits))
 
 	g := documentGenerator{schema: schema, rand: rand.New(rand.NewPCG(1, 2))}
 	var proved, conflicting int
 	for range 5_000 {
 		query := g.document()
-		got := validate(t, schema, query, withProver)
 		want := validate(t, schema, query, pairwise)
-		require.Equal(t, want, got, "query:\n%s", query)
+		require.Equal(t, want, validate(t, schema, query, proveAll), "query:\n%s", query)
+		require.Equal(t, want, validate(t, schema, query, proveFrom8), "query:\n%s", query)
 
 		doc, err := parser.ParseQuery(&ast.Source{Input: query})
 		require.NoError(t, err)
