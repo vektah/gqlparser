@@ -1,53 +1,19 @@
 package lexer_test
 
 import (
+	"errors"
+	"slices"
 	"testing"
 
 	"github.com/vektah/gqlparser/v2/ast"
+	"github.com/vektah/gqlparser/v2/gqlerror"
 	"github.com/vektah/gqlparser/v2/lexer"
 )
 
-// An empty string at the very end of the input is a String token, not the
-// start of a block string: there is no third quote to look for.
-func TestReadToken_emptyStringAtEndOfInput(t *testing.T) {
-	l := lexer.New(&ast.Source{Input: `""`, Name: "eof"})
-
-	tok, err := l.ReadToken()
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if tok.Kind != lexer.String {
-		t.Fatalf("kind = %v, want String", tok.Kind)
-	}
-	if tok.Value != "" {
-		t.Fatalf("value = %q, want the empty string", tok.Value)
-	}
-
-	if tok, err = l.ReadToken(); err != nil || tok.Kind != lexer.EOF {
-		t.Fatalf("after the string: tok = %v, err = %v, want EOF and no error", tok.Kind, err)
-	}
-}
-
-// A carriage return as the last byte of the input ends the document: the
-// lexer must not look for a following newline past the end.
-func TestReadToken_carriageReturnAtEndOfInput(t *testing.T) {
-	l := lexer.New(&ast.Source{Input: "query\r", Name: "eof"})
-
-	tok, err := l.ReadToken()
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if tok.Kind != lexer.Name || tok.Value != "query" {
-		t.Fatalf("tok = %v %q, want Name %q", tok.Kind, tok.Value, "query")
-	}
-
-	if tok, err = l.ReadToken(); err != nil || tok.Kind != lexer.EOF {
-		t.Fatalf("after the name: tok = %v, err = %v, want EOF and no error", tok.Kind, err)
-	}
-}
-
 // A truncated byte-order mark at the end of the input is not a BOM. The lexer
-// reports the stray byte instead of reading past the end of the input.
+// reports the stray byte instead of reading past the end of the input. This
+// lives here rather than in lexer_test.yml because a YAML string cannot hold
+// invalid UTF-8.
 func TestReadToken_truncatedBOMAtEndOfInput(t *testing.T) {
 	l := lexer.New(&ast.Source{Input: "query\n\xef\xbb", Name: "eof"})
 
@@ -61,5 +27,21 @@ func TestReadToken_truncatedBOMAtEndOfInput(t *testing.T) {
 	}
 	if tok.Kind != lexer.Invalid {
 		t.Fatalf("kind = %v, want Invalid", tok.Kind)
+	}
+
+	var gqlErr *gqlerror.Error
+	if !errors.As(err, &gqlErr) {
+		t.Fatalf("err = %T, want *gqlerror.Error", err)
+	}
+	// The lexer reads the lone 0xef byte as the code point U+00EF, so the
+	// message names "ï" rather than the byte.
+	if want := `Cannot parse the unexpected character "ï".`; gqlErr.Message != want {
+		t.Fatalf("message = %q, want %q", gqlErr.Message, want)
+	}
+	if want := []gqlerror.Location{{Line: 2, Column: 1}}; !slices.Equal(gqlErr.Locations, want) {
+		t.Fatalf("locations = %v, want %v", gqlErr.Locations, want)
+	}
+	if tok.Pos.Start != 6 || tok.Pos.Line != 2 || tok.Pos.Column != 1 {
+		t.Fatalf("pos = %d at %d:%d, want 6 at 2:1", tok.Pos.Start, tok.Pos.Line, tok.Pos.Column)
 	}
 }
