@@ -173,12 +173,12 @@ func (s *Lexer) ws() {
 			s.end++
 			s.endRunes++
 			s.line++
-			s.lineStartRunes = s.endRunes
 			// skip the following newline if its there
 			if s.end < len(s.Input) && s.Input[s.end] == '\n' {
 				s.end++
 				s.endRunes++
 			}
+			s.lineStartRunes = s.endRunes
 			// byte order mark, given ws is hot path we aren't relying on the unicode package here.
 		case 0xef:
 			if s.end+2 < len(s.Input) && s.Input[s.end+1] == 0xBB && s.Input[s.end+2] == 0xBF {
@@ -474,6 +474,9 @@ func (s *Lexer) readBlockString() (Token, error) {
 	s.end += 2
 	s.endRunes += 2
 
+	// Keep the position just after the opening quotes as we scan subsequent lines.
+	line, column := s.line, s.startRunes-s.lineStartRunes+1
+
 	for s.end < inputLen {
 		r := s.Input[s.end]
 
@@ -481,6 +484,7 @@ func (s *Lexer) readBlockString() (Token, error) {
 		if r == '"' && s.end+2 < inputLen && s.Input[s.end:s.end+3] == `"""` {
 			// Close at the first triple quote; any following quote starts the next token.
 			t, err := s.makeValueToken(BlockString, blockStringValue(buf.String()))
+			t.Pos.Line, t.Pos.Column = line, column
 			t.Pos.Start -= 3
 			t.Pos.End += 3
 			s.end += 3

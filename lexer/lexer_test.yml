@@ -481,6 +481,8 @@ lexes block strings:
         kind: BLOCK_STRING
         start: 0
         end: 12
+        line: 1
+        column: 4
         value: 'simple'
 
   - name: white space
@@ -534,12 +536,14 @@ lexes block strings:
         value: "multi\nline"
 
   - name: multi line normalized
-    input: "\"\"\"multi\rline\r\nnormalized\"\"\""
+    input: "\r\n  \"\"\"multi\rline\r\nnormalized\"\"\""
     tokens:
       -
         kind: BLOCK_STRING
-        start: 0
-        end: 28
+        start: 4
+        end: 32
+        line: 2
+        column: 6
         value: "multi\nline\nnormalized"
 
   - name: unescaped
@@ -587,6 +591,8 @@ lexes block strings:
     tokens:
       -
         kind: BLOCK_STRING
+        line: 1
+        column: 4
         value: "some\ndescription"
       -
         kind: NAME
