@@ -1,3 +1,6 @@
+"""
+schema description
+"""
 schema {
 	query: TopQuery
 	mutation: Mutation
