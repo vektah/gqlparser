@@ -694,7 +694,7 @@ func (f *formatter) FormatArgument(arg *ast.Argument) {
 	f.FormatCommentGroup(arg.Comment)
 
 	f.WriteWord(arg.Name).WritePunct(colon)
-	f.WriteText(arg.Value.String())
+	f.FormatValue(arg.Value)
 }
 
 func (f *formatter) FormatFragmentDefinitionList(lists ast.FragmentDefinitionList) {
@@ -904,7 +904,9 @@ func (f *formatter) FormatType(t *ast.Type) {
 // FormatValue writes value on one line, apart from its comments, which
 // formatParenList relies on to keep a list without comments on one line.
 func (f *formatter) FormatValue(value *ast.Value) {
-	f.FormatCommentGroup(value.Comment)
+	if value != nil {
+		f.FormatCommentGroup(value.Comment)
+	}
 
 	f.WriteText(value.String())
 }

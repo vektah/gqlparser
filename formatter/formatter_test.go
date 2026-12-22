@@ -209,6 +209,30 @@ func TestFormatter_FormatQueryDocument(t *testing.T) {
 	}
 }
 
+func TestFormatter_FormatQueryDocumentNilArgumentValue(t *testing.T) {
+	doc := &ast.QueryDocument{
+		Operations: ast.OperationList{
+			{
+				Operation: ast.Query,
+				SelectionSet: ast.SelectionSet{
+					&ast.Field{
+						Name: "field",
+						Arguments: ast.ArgumentList{
+							{Name: "argument"},
+						},
+					},
+				},
+			},
+		},
+	}
+
+	var buf bytes.Buffer
+	assert.NotPanics(t, func() {
+		formatter.NewFormatter(&buf).FormatQueryDocument(doc)
+	})
+	assert.Contains(t, buf.String(), "argument: <nil>")
+}
+
 type goldenConfig struct {
 	SourceDir        string
 	IsTarget         func(f os.FileInfo) bool
