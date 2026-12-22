@@ -1,0 +1,9 @@
+"""
+The schema definition cannot be omitted when it has a description.
+"""
+schema {
+ query: Query
+}
+type Query {
+ id: ID
+}
