@@ -1,0 +1,15 @@
+schema {
+	query: Query
+}
+type Query {
+	latestVirus: Virus
+}
+type Virus {
+	name: String
+	mutations: [Mutation]
+}
+# This is not the mutation root, so FormatSchema() has to keep the schema
+# definition. Without it, Mutation would become the root.
+type Mutation {
+	name: String
+}
