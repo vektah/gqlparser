@@ -234,6 +234,7 @@ func coerceInputObject(
 	}
 
 	fields := make(map[string]any, val.Len())
+	provided := 0
 	for _, key := range val.MapKeys() {
 		name := key.String()
 		switch {
@@ -241,7 +242,20 @@ func coerceInputObject(
 			fields[name] = val.MapIndex(key).Interface()
 		case def.Fields.ForName(name) == nil:
 			return nil, gqlerror.ErrorPathf(append(path, ast.PathName(name)), "unknown field")
+		default:
+			provided++
 		}
+	}
+
+	// A oneOf value sets exactly one field, and not to null.
+	// https://spec.graphql.org/September2025/#sec-OneOf-Input-Objects.Input-Coercion
+	oneOf := def.Directives.ForName("oneOf") != nil
+	if oneOf && provided != 1 {
+		return nil, gqlerror.ErrorPathf(
+			path,
+			"must specify exactly one key for OneOf Input Object %s",
+			def.Name,
+		)
 	}
 
 	for _, fieldDef := range def.Fields {
@@ -263,6 +277,12 @@ func coerceInputObject(
 		)
 		if err != nil {
 			return nil, err
+		}
+		if oneOf && coerced == nil {
+			return nil, gqlerror.ErrorPathf(
+				append(path, ast.PathName(fieldDef.Name)),
+				"cannot be null",
+			)
 		}
 		fields[fieldDef.Name] = coerced
 	}
