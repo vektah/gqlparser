@@ -1464,3 +1464,45 @@ func mustReadFile(name string) string {
 
 	return string(src)
 }
+
+func TestValidateVarsJSONNumberError(t *testing.T) {
+	schema := gqlparser.MustLoadSchema(&ast.Source{Name: "vars.graphql", Input: `
+type Query {
+  int(value: Int): Int
+  float(value: Float): Int
+}
+`})
+
+	cases := map[string]struct {
+		query  string
+		number json.Number
+		want   string
+	}{
+		"fraction for Int": {
+			query:  `query($v: Int) { int(value: $v) }`,
+			number: "1.5",
+			want:   "input: variable.v cannot use value 1.5 as Int",
+		},
+		"too large for Int": {
+			query:  `query($v: Int) { int(value: $v) }`,
+			number: "9223372036854775808",
+			want:   "input: variable.v cannot use value 9223372036854775808 as Int",
+		},
+		"too large for Float": {
+			query:  `query($v: Float) { float(value: $v) }`,
+			number: "-1e400",
+			want:   "input: variable.v cannot use value -1e400 as Float",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			q := gqlparser.MustLoadQueryWithRules(schema, tc.query, nil)
+			_, err := validator.VariableValues(
+				schema,
+				q.Operations.ForName(""),
+				map[string]any{"v": tc.number},
+			)
+			require.EqualError(t, err, tc.want)
+		})
+	}
+}
