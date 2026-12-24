@@ -1,0 +1,6 @@
+query {
+	a
+}
+query {
+	b
+}

@@ -1,0 +1,9 @@
+# before the first query
+{
+  a
+}
+
+# before the second query
+{
+  b
+}
