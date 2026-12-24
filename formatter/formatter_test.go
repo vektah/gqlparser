@@ -292,3 +292,66 @@ func mustReadFile(name string) string {
 
 	return string(src)
 }
+
+// A description is read back as it was written, whatever it holds: the value
+// of a block string drops blank first and last lines and shared indentation.
+func TestFormatter_DescriptionSurvivesReparse(t *testing.T) {
+	descriptions := []string{
+		"plain",
+		"two\nlines",
+		"a blank line\n\nin the middle",
+		"indented\n  after the first line",
+		"  indented",
+		"\tindented with a tab",
+		"  every line\n  indented",
+		"  indented\n\n  around a blank line",
+		"ends with a line break\n",
+		"\nstarts with a line break",
+		"ends with a blank line\n  ",
+		" ",
+		"carriage\rreturn",
+		"windows\r\nline break",
+		"bell\a",
+		`quotes """ inside`,
+		`backslash \ and \n`,
+		"trailing spaces  ",
+	}
+
+	for _, optionSet := range optionSets {
+		if optionSet.name == "no_description" {
+			continue
+		}
+		t.Run(optionSet.name, func(t *testing.T) {
+			for _, description := range descriptions {
+				doc := &ast.SchemaDocument{Definitions: ast.DefinitionList{{
+					Kind:        ast.Object,
+					Name:        "Query",
+					Description: description,
+					Fields: ast.FieldList{{
+						Name:        "field",
+						Description: description,
+						Type:        ast.NamedType("String", nil),
+						Arguments: ast.ArgumentDefinitionList{{
+							Name:        "arg",
+							Description: description,
+							Type:        ast.NamedType("String", nil),
+						}},
+					}},
+				}}}
+
+				var buf bytes.Buffer
+				formatter.NewFormatter(&buf, optionSet.opts...).FormatSchemaDocument(doc)
+
+				reparsed, gqlErr := parser.ParseSchema(&ast.Source{Input: buf.String()})
+				if gqlErr != nil {
+					t.Fatalf("%q: %v\n%s", description, gqlErr, buf.String())
+				}
+				def := reparsed.Definitions.ForName("Query")
+				field := def.Fields.ForName("field")
+				assert.Equal(t, description, def.Description, "type")
+				assert.Equal(t, description, field.Description, "field")
+				assert.Equal(t, description, field.Arguments.ForName("arg").Description, "argument")
+			}
+		})
+	}
+}

@@ -169,11 +169,17 @@ func (f *formatter) WriteText(s string) *formatter {
 	return f.writeToken(s, false, false)
 }
 
-// WriteDescription writes s as a block string. It always ends with a
+// WriteDescription writes s as a block string, or as a quoted string when a
+// block string cannot hold it (see fitsBlockString). It always ends with a
 // newline, which formatParenList relies on to lay out described items.
 func (f *formatter) WriteDescription(s string) *formatter {
 	if s == "" || f.omitDescription {
 		return f
+	}
+
+	if !fitsBlockString(s) {
+		quoted := (&ast.Value{Kind: ast.StringValue, Raw: s}).String()
+		return f.WriteText(quoted).WriteNewline()
 	}
 
 	f.WriteText(`"""`)
@@ -187,6 +193,43 @@ func (f *formatter) WriteDescription(s string) *formatter {
 	f.WriteText(`"""`).WriteNewline()
 
 	return f
+}
+
+// fitsBlockString reports whether s is read back unchanged after
+// WriteDescription writes it as a block string, one line of s per line
+// between the quotes. The value of a block string (spec §2.9.4,
+// BlockStringValue) drops blank first and last lines and the indentation
+// its lines share, and reads every line terminator as "\n", so these do not
+// survive:
+//
+//   - a first or last line that is empty or only spaces and tabs;
+//   - indentation on every line that has text: it is removed together with
+//     the indentation the formatter adds;
+//   - a carriage return, or another control character the lexer rejects.
+func fitsBlockString(s string) bool {
+	flushLeft := false
+	lineStart := 0
+	for i := 0; i <= len(s); i++ {
+		if i < len(s) {
+			c := s[i]
+			if c < ' ' && c != '\n' && c != '\t' {
+				return false
+			}
+			if c != '\n' {
+				continue
+			}
+		}
+		line := s[lineStart:i]
+		blank := strings.Trim(line, " \t") == ""
+		if blank && (lineStart == 0 || i == len(s)) {
+			return false
+		}
+		if !blank && line[0] != ' ' && line[0] != '\t' {
+			flushLeft = true
+		}
+		lineStart = i + 1
+	}
+	return flushLeft
 }
 
 func (f *formatter) IncrementIndent() {
