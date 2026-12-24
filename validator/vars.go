@@ -203,6 +203,11 @@ func coerceScalar(path ast.Path, name string, val reflect.Value) (any, *gqlerror
 		}
 	case "String":
 		if kind == reflect.String {
+			// A json.Number is a JSON number, and a number is not coerced to
+			// String (spec §3.5.3), like the int and float64 rejected below.
+			if val.Type() == reflect.TypeFor[json.Number]() {
+				return nil, gqlerror.ErrorPathf(path, "cannot use json.Number as %s", name)
+			}
 			return val.Interface(), nil
 		}
 	case "Boolean":
