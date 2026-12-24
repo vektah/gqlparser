@@ -1,0 +1,32 @@
+# Descriptions a block string cannot hold: the formatter keeps them quoted.
+"  indented"
+type Indented {
+	"  every line\n  indented"
+	field(
+		"\tindented with a tab"
+		arg: String
+	): String
+	"""
+	indented
+	  after the first line
+	"""
+	block: String
+}
+"ends with a line break\n"
+type BlankLines {
+	"\nstarts with a line break"
+	first: String
+	"""
+	one
+	
+	two
+	"""
+	block: String
+}
+"carriage\rreturn"
+type ControlCharacters {
+	" "
+	space: String
+	"bell\u0007"
+	bell: String
+}
