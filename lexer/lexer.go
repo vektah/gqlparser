@@ -418,10 +418,12 @@ func (s *Lexer) readString() (Token, error) {
 						s.Input[s.end:s.end+5],
 					)
 				}
+				escapeStart, escapeStartRunes := s.end, s.endRunes
 				s.end += 6
 				s.endRunes += 6
 				// A leading surrogate followed by an escaped trailing surrogate
 				// is one code point, as in JSON.
+				paired := false
 				if r >= 0xD800 && r < 0xDC00 && s.end+6 < inputLen {
 					next := s.Input[s.end : s.end+6]
 					r2, ok := unhex(next[2:])
@@ -429,7 +431,18 @@ func (s *Lexer) readString() (Token, error) {
 						r = utf16.DecodeRune(r, r2)
 						s.end += 6
 						s.endRunes += 6
+						paired = true
 					}
+				}
+				// An unpaired surrogate is not a Unicode scalar value, so it has no
+				// valid encoding: the spec requires one and graphql-js rejects the
+				// escape. Writing it would quietly turn it into U+FFFD instead.
+				if !paired && r >= 0xD800 && r <= 0xDFFF {
+					s.end, s.endRunes = escapeStart, escapeStartRunes
+					return s.makeError(
+						"Invalid character escape sequence: \\%s.",
+						s.Input[escapeStart+1:escapeStart+6],
+					)
 				}
 				buf.WriteRune(r)
 			} else {
