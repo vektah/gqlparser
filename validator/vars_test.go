@@ -528,6 +528,51 @@ func TestValidateVars(t *testing.T) {
 			require.EqualError(t, gerr, "input: variable.var cannot use int as String")
 		})
 
+		t.Run("JSON number -> String", func(t *testing.T) {
+			// Decoding with json.Decoder.UseNumber gives a json.Number, whose
+			// kind is a string. It is still a number, like the int above.
+			cases := map[string]struct {
+				query     string
+				variables map[string]any
+				wantErr   string
+			}{
+				"variable": {
+					query:     `query foo($var: String!) { stringArg(i: $var) }`,
+					variables: map[string]any{"var": json.Number("1")},
+					wantErr:   "input: variable.var cannot use json.Number as String",
+				},
+				"list item": {
+					query:     `query foo($var: [String]) { stringArrayArg(i: $var) }`,
+					variables: map[string]any{"var": []any{"a", json.Number("1.5")}},
+					wantErr:   "input: variable.var[1] cannot use json.Number as String",
+				},
+				"input object field": {
+					query:     `query foo($var: InputType!) { structArg(i: $var) }`,
+					variables: map[string]any{"var": map[string]any{"name": json.Number("1")}},
+					wantErr:   "input: variable.var.name cannot use json.Number as String",
+				},
+				"a string of digits is a string": {
+					query:     `query foo($var: String!) { stringArg(i: $var) }`,
+					variables: map[string]any{"var": "1"},
+				},
+			}
+			for name, tc := range cases {
+				t.Run(name, func(t *testing.T) {
+					q := gqlparser.MustLoadQuery(schema, tc.query) //nolint:staticcheck
+					_, gerr := validator.VariableValues(
+						schema,
+						q.Operations.ForName(""),
+						tc.variables,
+					)
+					if tc.wantErr == "" {
+						require.NoError(t, gerr)
+						return
+					}
+					require.EqualError(t, gerr, tc.wantErr)
+				})
+			}
+		})
+
 		t.Run("Nil -> String", func(t *testing.T) {
 			//nolint:staticcheck
 			q := gqlparser.MustLoadQuery(schema, `query foo($var: String!) { stringArg(i: $var) }`)
@@ -1286,6 +1331,51 @@ func TestValidateVarsWithRules(t *testing.T) {
 				},
 			)
 			require.EqualError(t, gerr, "input: variable.var cannot use int as String")
+		})
+
+		t.Run("JSON number -> String", func(t *testing.T) {
+			// Decoding with json.Decoder.UseNumber gives a json.Number, whose
+			// kind is a string. It is still a number, like the int above.
+			cases := map[string]struct {
+				query     string
+				variables map[string]any
+				wantErr   string
+			}{
+				"variable": {
+					query:     `query foo($var: String!) { stringArg(i: $var) }`,
+					variables: map[string]any{"var": json.Number("1")},
+					wantErr:   "input: variable.var cannot use json.Number as String",
+				},
+				"list item": {
+					query:     `query foo($var: [String]) { stringArrayArg(i: $var) }`,
+					variables: map[string]any{"var": []any{"a", json.Number("1.5")}},
+					wantErr:   "input: variable.var[1] cannot use json.Number as String",
+				},
+				"input object field": {
+					query:     `query foo($var: InputType!) { structArg(i: $var) }`,
+					variables: map[string]any{"var": map[string]any{"name": json.Number("1")}},
+					wantErr:   "input: variable.var.name cannot use json.Number as String",
+				},
+				"a string of digits is a string": {
+					query:     `query foo($var: String!) { stringArg(i: $var) }`,
+					variables: map[string]any{"var": "1"},
+				},
+			}
+			for name, tc := range cases {
+				t.Run(name, func(t *testing.T) {
+					q := gqlparser.MustLoadQueryWithRules(schema, tc.query, nil)
+					_, gerr := validator.VariableValues(
+						schema,
+						q.Operations.ForName(""),
+						tc.variables,
+					)
+					if tc.wantErr == "" {
+						require.NoError(t, gerr)
+						return
+					}
+					require.EqualError(t, gerr, tc.wantErr)
+				})
+			}
 		})
 
 		t.Run("Nil -> String", func(t *testing.T) {
