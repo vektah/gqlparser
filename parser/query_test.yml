@@ -102,6 +102,7 @@ encoding:
                 - <Argument>
                     Name: "arg"
                     Value: "Has a ਊ multi-byte character."
+            Comment: "# This comment has a ਊ multi-byte character.\n"
 
 keywords are allowed anywhere a name is:
   - name: on
@@ -246,6 +247,49 @@ descriptions:
                 Alias: "a"
                 Name: "a"
             Comment: "# before frag\n# after frag\n"
+
+  - name: keeps comments before the query shorthand
+    input: |
+      # before first
+      # also before first
+      { a }
+      # before second
+      { b }
+      fragment F on T { a }
+      # after a fragment
+      { c }
+    ast: |
+      <QueryDocument>
+        Operations: [OperationDefinition]
+        - <OperationDefinition>
+            Operation: Operation("query")
+            SelectionSet: [Selection]
+            - <Field>
+                Alias: "a"
+                Name: "a"
+            Comment: "# before first\n# also before first\n"
+        - <OperationDefinition>
+            Operation: Operation("query")
+            SelectionSet: [Selection]
+            - <Field>
+                Alias: "b"
+                Name: "b"
+            Comment: "# before second\n"
+        - <OperationDefinition>
+            Operation: Operation("query")
+            SelectionSet: [Selection]
+            - <Field>
+                Alias: "c"
+                Name: "c"
+            Comment: "# after a fragment\n"
+        Fragments: [FragmentDefinition]
+        - <FragmentDefinition>
+            Name: "F"
+            TypeCondition: "T"
+            SelectionSet: [Selection]
+            - <Field>
+                Alias: "a"
+                Name: "a"
 
   - name: not on the query shorthand
     input: '"Fetches a user." { user }'

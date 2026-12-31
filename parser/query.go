@@ -59,7 +59,7 @@ func (p *parser) parseOperationDefinition(description descriptionWithComment) *O
 		}
 		return &OperationDefinition{
 			Position:     p.peekPos(),
-			Comment:      p.comment,
+			Comment:      joinComments(description.comment, p.comment),
 			Operation:    Query,
 			SelectionSet: p.parseRequiredSelectionSet(),
 		}
