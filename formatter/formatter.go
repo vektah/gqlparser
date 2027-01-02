@@ -170,12 +170,18 @@ func (f *formatter) WriteText(s string) *formatter {
 }
 
 // WriteDescription writes s as a block string, or as a quoted string when a
-// block string cannot hold it (see fitsBlockString). It always ends with a
-// newline, which formatParenList relies on to lay out described items.
+// block string cannot hold it (see fitsBlockString). Invalid UTF-8 is written
+// as U+FFFD. It always ends with a newline, which formatParenList relies on to
+// lay out described items.
 func (f *formatter) WriteDescription(s string) *formatter {
 	if s == "" || f.omitDescription {
 		return f
 	}
+
+	// The lexer rejects invalid UTF-8 in either kind of string, and GraphQL
+	// has no escape for a byte, so U+FFFD is the only way to keep the output
+	// parseable.
+	s = strings.ToValidUTF8(s, "\uFFFD")
 
 	if !fitsBlockString(s) {
 		quoted := (&ast.Value{Kind: ast.StringValue, Raw: s}).String()
@@ -205,7 +211,8 @@ func (f *formatter) WriteDescription(s string) *formatter {
 //   - a first or last line that is empty or only spaces and tabs;
 //   - indentation on every line that has text: it is removed together with
 //     the indentation the formatter adds;
-//   - a carriage return, or another control character the lexer rejects.
+//   - a carriage return, or another control character below U+0020 the
+//     lexer rejects.
 func fitsBlockString(s string) bool {
 	flushLeft := false
 	lineStart := 0

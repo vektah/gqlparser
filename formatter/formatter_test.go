@@ -293,65 +293,158 @@ func mustReadFile(name string) string {
 	return string(src)
 }
 
-// A description is read back as it was written, whatever it holds: the value
-// of a block string drops blank first and last lines and shared indentation.
+// A description is read back as it was written, whatever it holds, from every
+// place a description can go: the value of a block string drops blank first
+// and last lines and shared indentation, so a description a block string
+// cannot hold is written as a quoted string. Invalid UTF-8 has no spelling in
+// GraphQL and comes back as U+FFFD.
 func TestFormatter_DescriptionSurvivesReparse(t *testing.T) {
-	descriptions := []string{
-		"plain",
-		"two\nlines",
-		"a blank line\n\nin the middle",
-		"indented\n  after the first line",
-		"  indented",
-		"\tindented with a tab",
-		"  every line\n  indented",
-		"  indented\n\n  around a blank line",
-		"ends with a line break\n",
-		"\nstarts with a line break",
-		"ends with a blank line\n  ",
-		" ",
-		"carriage\rreturn",
-		"windows\r\nline break",
-		"bell\a",
-		`quotes """ inside`,
-		`backslash \ and \n`,
-		"trailing spaces  ",
+	replacement := string(utf8.RuneError)
+	// want is the description read back; empty means the description itself.
+	cases := map[string]struct {
+		description string
+		want        string
+	}{
+		"plain":                 {description: "plain"},
+		"two lines":             {description: "two\nlines"},
+		"blank middle line":     {description: "a blank line\n\nin the middle"},
+		"spaces middle line":    {description: "a\n   \nb"},
+		"indented second line":  {description: "indented\n  after the first line"},
+		"indented":              {description: "  indented"},
+		"indented with a tab":   {description: "\tindented with a tab"},
+		"every line indented":   {description: "  every line\n  indented"},
+		"indented around blank": {description: "  indented\n\n  around a blank line"},
+		"trailing line break":   {description: "ends with a line break\n"},
+		"leading line break":    {description: "\nstarts with a line break"},
+		"trailing blank line":   {description: "ends with a blank line\n  "},
+		"only a space":          {description: " "},
+		"carriage return":       {description: "carriage\rreturn"},
+		"windows line break":    {description: "windows\r\nline break"},
+		"bell":                  {description: "bell\a"},
+		"delete":                {description: "delete\x7f"},
+		"triple quotes":         {description: `quotes """ inside`},
+		"triple quotes alone":   {description: "a\n\"\"\""},
+		"backslashes":           {description: `backslash \ and \n`},
+		"trailing backslash":    {description: `ends with \`},
+		"trailing quote":        {description: `ends with "`},
+		"trailing spaces":       {description: "trailing spaces  "},
+		"invalid UTF-8":         {description: "bad \xff", want: "bad " + replacement},
+		"invalid UTF-8 indent":  {description: "  \xff", want: "  " + replacement},
 	}
 
 	for _, optionSet := range optionSets {
 		if optionSet.name == "no_description" {
 			continue
 		}
-		t.Run(optionSet.name, func(t *testing.T) {
-			for _, description := range descriptions {
-				doc := &ast.SchemaDocument{Definitions: ast.DefinitionList{{
-					Kind:        ast.Object,
-					Name:        "Query",
-					Description: description,
-					Fields: ast.FieldList{{
-						Name:        "field",
-						Description: description,
-						Type:        ast.NamedType("String", nil),
-						Arguments: ast.ArgumentDefinitionList{{
-							Name:        "arg",
-							Description: description,
-							Type:        ast.NamedType("String", nil),
+		for name, tc := range cases {
+			t.Run(optionSet.name+"/"+name, func(t *testing.T) {
+				d := tc.description
+				want := tc.want
+				if want == "" {
+					want = d
+				}
+
+				schemaDoc := &ast.SchemaDocument{
+					Schema: ast.SchemaDefinitionList{{
+						Description: d,
+						OperationTypes: ast.OperationTypeDefinitionList{{
+							Operation: ast.Query,
+							Type:      "Query",
 						}},
 					}},
-				}}}
-
-				var buf bytes.Buffer
-				formatter.NewFormatter(&buf, optionSet.opts...).FormatSchemaDocument(doc)
-
-				reparsed, gqlErr := parser.ParseSchema(&ast.Source{Input: buf.String()})
-				if gqlErr != nil {
-					t.Fatalf("%q: %v\n%s", description, gqlErr, buf.String())
+					Directives: ast.DirectiveDefinitionList{{
+						Description: d,
+						Name:        "tag",
+						Arguments: ast.ArgumentDefinitionList{{
+							Name:        "arg",
+							Description: d,
+							Type:        ast.NamedType("String", nil),
+						}},
+						Locations: []ast.DirectiveLocation{ast.LocationFieldDefinition},
+					}},
+					Definitions: ast.DefinitionList{
+						{
+							Kind:        ast.Object,
+							Name:        "Query",
+							Description: d,
+							Fields: ast.FieldList{{
+								Name:        "field",
+								Description: d,
+								Type:        ast.NamedType("String", nil),
+								Arguments: ast.ArgumentDefinitionList{{
+									Name:        "arg",
+									Description: d,
+									Type:        ast.NamedType("String", nil),
+								}},
+							}},
+						},
+						{
+							Kind:        ast.Enum,
+							Name:        "Color",
+							Description: d,
+							EnumValues: ast.EnumValueList{{
+								Name:        "RED",
+								Description: d,
+							}},
+						},
+					},
 				}
-				def := reparsed.Definitions.ForName("Query")
-				field := def.Fields.ForName("field")
-				assert.Equal(t, description, def.Description, "type")
-				assert.Equal(t, description, field.Description, "field")
-				assert.Equal(t, description, field.Arguments.ForName("arg").Description, "argument")
-			}
-		})
+				queryDoc := &ast.QueryDocument{
+					Operations: ast.OperationList{{
+						Operation:   ast.Query,
+						Name:        "Q",
+						Description: d,
+						VariableDefinitions: ast.VariableDefinitionList{{
+							Variable:    "v",
+							Description: d,
+							Type:        ast.NamedType("String", nil),
+						}},
+						SelectionSet: ast.SelectionSet{&ast.Field{Name: "field"}},
+					}},
+					Fragments: ast.FragmentDefinitionList{{
+						Name:          "F",
+						Description:   d,
+						TypeCondition: "Query",
+						SelectionSet:  ast.SelectionSet{&ast.Field{Name: "field"}},
+					}},
+				}
+
+				opts := optionSet.opts
+				var schemaBuf, queryBuf bytes.Buffer
+				formatter.NewFormatter(&schemaBuf, opts...).FormatSchemaDocument(schemaDoc)
+				formatter.NewFormatter(&queryBuf, opts...).FormatQueryDocument(queryDoc)
+
+				schema, gqlErr := parser.ParseSchema(&ast.Source{Input: schemaBuf.String()})
+				if gqlErr != nil {
+					t.Fatalf("%v\n%s", gqlErr, schemaBuf.String())
+				}
+				query, gqlErr := parser.ParseQuery(&ast.Source{Input: queryBuf.String()})
+				if gqlErr != nil {
+					t.Fatalf("%v\n%s", gqlErr, queryBuf.String())
+				}
+
+				directive := schema.Directives.ForName("tag")
+				object := schema.Definitions.ForName("Query")
+				field := object.Fields.ForName("field")
+				enum := schema.Definitions.ForName("Color")
+				operation := query.Operations.ForName("Q")
+				got := map[string]string{
+					"schema":             schema.Schema[0].Description,
+					"directive":          directive.Description,
+					"directive argument": directive.Arguments.ForName("arg").Description,
+					"object":             object.Description,
+					"field":              field.Description,
+					"field argument":     field.Arguments.ForName("arg").Description,
+					"enum":               enum.Description,
+					"enum value":         enum.EnumValues.ForName("RED").Description,
+					"operation":          operation.Description,
+					"variable":           operation.VariableDefinitions.ForName("v").Description,
+					"fragment":           query.Fragments.ForName("F").Description,
+				}
+				for place, description := range got {
+					assert.Equal(t, want, description, place)
+				}
+			})
+		}
 	}
 }
