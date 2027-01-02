@@ -195,13 +195,16 @@ func (s *Lexer) ws() {
 
 // readComment from the input
 //
-// #[\u0009\u0020-\uFFFF]*.
+// #[^\u000A\u000D]*.
 func (s *Lexer) readComment() (Token, error) {
 	for s.end < len(s.Input) {
 		r, w := s.peek()
+		if r == utf8.RuneError && w == 1 {
+			return s.invalidUTF8("Comment", s.Input[s.end])
+		}
 
 		// SourceCharacter but not LineTerminator
-		if r > 0x001f || r == '\t' {
+		if r != '\n' && r != '\r' {
 			s.end += w
 			s.endRunes++
 		} else {
@@ -335,9 +338,6 @@ func (s *Lexer) readString() (Token, error) {
 		if r == '\n' || r == '\r' {
 			break
 		}
-		if r < 0x0020 && r != '\t' {
-			return s.makeError(`Invalid character within String: "\u%04x".`, r)
-		}
 		switch r {
 		default:
 			char := rune(r)
@@ -347,7 +347,7 @@ func (s *Lexer) readString() (Token, error) {
 			if r >= 127 {
 				char, w = utf8.DecodeRuneInString(s.Input[s.end:])
 				if char == utf8.RuneError && w == 1 {
-					return s.invalidUTF8(r)
+					return s.invalidUTF8("String", r)
 				}
 			}
 			s.end += w
@@ -491,11 +491,6 @@ func (s *Lexer) readBlockString() (Token, error) {
 			return t, err
 		}
 
-		// SourceCharacter
-		if r < 0x0020 && r != '\t' && r != '\n' && r != '\r' {
-			return s.makeError(`Invalid character within String: "\u%04x".`, r)
-		}
-
 		switch {
 		case r == '\\' && s.end+4 <= inputLen && s.Input[s.end:s.end+4] == `\"""`:
 			buf.WriteString(`"""`)
@@ -520,7 +515,7 @@ func (s *Lexer) readBlockString() (Token, error) {
 			if r >= 127 {
 				char, w = utf8.DecodeRuneInString(s.Input[s.end:])
 				if char == utf8.RuneError && w == 1 {
-					return s.invalidUTF8(r)
+					return s.invalidUTF8("String", r)
 				}
 			}
 			s.end += w
@@ -537,11 +532,12 @@ func (s *Lexer) readBlockString() (Token, error) {
 }
 
 // invalidUTF8 reports the byte b at the cursor, which does not begin a valid
-// UTF-8 sequence. A string holds Unicode scalar values only (spec 2.1 and
-// 2.10.4), so bytes such as the CESU-8 encoding of a surrogate are rejected
+// UTF-8 sequence, inside a token of the given kind. Strings and comments hold
+// SourceCharacters, which are Unicode scalar values only (spec 2.1, Source
+// Text), so bytes such as the CESU-8 encoding of a surrogate are rejected
 // rather than copied into the value or replaced with U+FFFD.
-func (s *Lexer) invalidUTF8(b byte) (Token, *gqlerror.Error) {
-	return s.makeError(`Invalid character within String: "\x%02x".`, b)
+func (s *Lexer) invalidUTF8(kind string, b byte) (Token, *gqlerror.Error) {
+	return s.makeError(`Invalid character within %s: "\x%02x".`, kind, b)
 }
 
 func unhex(b string) (v rune, ok bool) {

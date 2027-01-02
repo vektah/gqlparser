@@ -10,10 +10,11 @@ import (
 	"github.com/vektah/gqlparser/v2/lexer"
 )
 
-// A string holds Unicode scalar values only, so a byte that does not begin a
-// valid UTF-8 sequence is an error at that byte. These cases live here rather
-// than in lexer_test.yml because a YAML string cannot hold invalid UTF-8.
-func TestReadToken_invalidUTF8InString(t *testing.T) {
+// A string or comment holds Unicode scalar values only, so a byte that does
+// not begin a valid UTF-8 sequence is an error at that byte. These cases live
+// here rather than in lexer_test.yml because a YAML string cannot hold invalid
+// UTF-8.
+func TestReadToken_invalidUTF8(t *testing.T) {
 	tests := []struct {
 		name    string
 		input   string
@@ -56,6 +57,12 @@ func TestReadToken_invalidUTF8InString(t *testing.T) {
 			message: `Invalid character within String: "\xff".`,
 			loc:     gqlerror.Location{Line: 2, Column: 1},
 		},
+		{
+			name:    "comment CESU-8 surrogate",
+			input:   "#a\xed\xa0\x80\nfoo",
+			message: `Invalid character within Comment: "\xed".`,
+			loc:     gqlerror.Location{Line: 1, Column: 3},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -84,7 +91,7 @@ func TestReadToken_invalidUTF8InString(t *testing.T) {
 
 // U+FFFD written as source text is a valid character, even though the decoder
 // returns utf8.RuneError for it.
-func TestReadToken_replacementCharacterInString(t *testing.T) {
+func TestReadToken_replacementCharacter(t *testing.T) {
 	tests := []struct {
 		name  string
 		input string
@@ -104,6 +111,7 @@ func TestReadToken_replacementCharacterInString(t *testing.T) {
 			kind:  lexer.BlockString,
 			value: "\uFFFD",
 		},
+		{name: "comment", input: "#\xef\xbf\xbd", kind: lexer.Comment, value: "#\uFFFD"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
