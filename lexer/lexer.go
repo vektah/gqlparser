@@ -403,7 +403,9 @@ func (s *Lexer) readString() (Token, error) {
 					continue
 				}
 
-				if s.end+6 >= inputLen {
+				// An escape that ends the input is read like any other, so the
+				// loop then reports the missing closing quote.
+				if s.end+6 > inputLen {
 					s.end++
 					s.endRunes++
 					return s.makeError("Invalid character escape sequence: \\%s.", s.Input[s.end:])
@@ -418,32 +420,17 @@ func (s *Lexer) readString() (Token, error) {
 						s.Input[s.end:s.end+5],
 					)
 				}
-				escapeStart, escapeStartRunes := s.end, s.endRunes
-				s.end += 6
-				s.endRunes += 6
-				// A leading surrogate followed by an escaped trailing surrogate
-				// is one code point, as in JSON.
-				paired := false
-				if r >= 0xD800 && r < 0xDC00 && s.end+6 < inputLen {
-					next := s.Input[s.end : s.end+6]
-					r2, ok := unhex(next[2:])
-					if next[:2] == `\u` && ok && r2 >= 0xDC00 && r2 <= 0xDFFF {
-						r = utf16.DecodeRune(r, r2)
-						s.end += 6
-						s.endRunes += 6
-						paired = true
-					}
-				}
-				// An unpaired surrogate is not a Unicode scalar value, so it has no
-				// valid encoding: the spec requires one and graphql-js rejects the
-				// escape. Writing it would quietly turn it into U+FFFD instead.
-				if !paired && r >= 0xD800 && r <= 0xDFFF {
-					s.end, s.endRunes = escapeStart, escapeStartRunes
+				r, n, ok := pairSurrogate(r, s.Input[s.end+6:])
+				if !ok {
+					s.end++
+					s.endRunes++
 					return s.makeError(
 						"Invalid character escape sequence: \\%s.",
-						s.Input[escapeStart+1:escapeStart+6],
+						s.Input[s.end:s.end+5],
 					)
 				}
+				s.end += 6 + n
+				s.endRunes += 6 + n
 				buf.WriteRune(r)
 			} else {
 				switch escape {
@@ -566,6 +553,27 @@ func hexDigit(c byte) (d rune, ok bool) {
 	default:
 		return 0, false
 	}
+}
+
+// pairSurrogate completes the code point of a fixed-width unicode escape
+// whose four hex digits are r. rest is the input after the escape. A leading
+// surrogate followed by an escaped trailing surrogate is one code point, as in
+// JSON, and n is the number of bytes of rest that the trailing escape takes.
+// It returns false for any other surrogate: an unpaired surrogate is not a
+// Unicode scalar value, so it has no valid encoding, and the spec requires the
+// escape to name one (2.10.4). Writing it would quietly turn it into U+FFFD.
+func pairSurrogate(r rune, rest string) (v rune, n int, ok bool) {
+	if !utf16.IsSurrogate(r) {
+		return r, 0, true
+	}
+	if r >= 0xDC00 || len(rest) < 6 || rest[:2] != `\u` {
+		return 0, 0, false
+	}
+	r2, ok := unhex(rest[2:6])
+	if !ok || r2 < 0xDC00 || r2 > 0xDFFF {
+		return 0, 0, false
+	}
+	return utf16.DecodeRune(r, r2), 6, true
 }
 
 // maxBracedDigits caps the digits of a braced unicode escape, leading zeros
