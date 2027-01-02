@@ -679,16 +679,32 @@ func TestCustomRuleSetWithRules(t *testing.T) {
 }
 
 func TestRemoveRule(t *testing.T) {
-	// no error
+	t.Cleanup(validator.SaveRules())
+
+	const removed, kept = "rule that is removed", "rule that is kept"
+	var removedRan, keptRan bool
+	validator.AddRule(removed, func(*validator.Events, validator.AddErrFunc) { removedRan = true })
+	validator.AddRule(kept, func(*validator.Events, validator.AddErrFunc) { keptRan = true })
+
+	s := gqlparser.MustLoadSchema(&ast.Source{
+		Name:  "schema.graphqls",
+		Input: `type Query { hello: String }`,
+	})
+	q, err := parser.ParseQuery(&ast.Source{Name: "query.graphql", Input: `{ hello }`})
+	require.NoError(t, err)
+
+	// A name that matches no rule removes nothing.
 	validator.RemoveRule("rule that does not exist")
+	require.Empty(t, validator.Validate(s, q))
+	require.True(t, removedRan, "removing an unknown name dropped a rule")
+	require.True(t, keptRan, "removing an unknown name dropped a rule")
 
-	validator.AddRule(
-		"Rule that should no longer exist",
-		func(observers *validator.Events, addError validator.AddErrFunc) {},
-	)
-
-	// no error
-	validator.RemoveRule("Rule that should no longer exist")
+	// Removing one rule leaves the others running.
+	removedRan, keptRan = false, false
+	validator.RemoveRule(removed)
+	require.Empty(t, validator.Validate(s, q))
+	require.False(t, removedRan, "the removed rule still ran")
+	require.True(t, keptRan, "RemoveRule dropped a rule it was not asked to remove")
 }
 
 func TestOneOfNullFieldReportsProvidedField(t *testing.T) {
