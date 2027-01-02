@@ -71,8 +71,8 @@ func VariableValues(
 				if err != nil {
 					return nil, gqlerror.ErrorPathf(
 						path,
-						"cannot use value %d as %s",
-						n,
+						"cannot use value %s as %s",
+						jsonNumber,
 						v.Type.NamedType,
 					)
 				}
@@ -82,8 +82,8 @@ func VariableValues(
 				if err != nil {
 					return nil, gqlerror.ErrorPathf(
 						path,
-						"cannot use value %f as %s",
-						f,
+						"cannot use value %s as %s",
+						jsonNumber,
 						v.Type.NamedType,
 					)
 				}
