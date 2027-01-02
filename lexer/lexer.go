@@ -346,6 +346,9 @@ func (s *Lexer) readString() (Token, error) {
 			// skip unicode overhead if we are in the ascii range
 			if r >= 127 {
 				char, w = utf8.DecodeRuneInString(s.Input[s.end:])
+				if char == utf8.RuneError && w == 1 {
+					return s.invalidUTF8(r)
+				}
 			}
 			s.end += w
 			s.endRunes++
@@ -516,6 +519,9 @@ func (s *Lexer) readBlockString() (Token, error) {
 			// skip unicode overhead if we are in the ascii range
 			if r >= 127 {
 				char, w = utf8.DecodeRuneInString(s.Input[s.end:])
+				if char == utf8.RuneError && w == 1 {
+					return s.invalidUTF8(r)
+				}
 			}
 			s.end += w
 			s.endRunes++
@@ -528,6 +534,14 @@ func (s *Lexer) readBlockString() (Token, error) {
 	}
 
 	return s.makeError("Unterminated string.")
+}
+
+// invalidUTF8 reports the byte b at the cursor, which does not begin a valid
+// UTF-8 sequence. A string holds Unicode scalar values only (spec 2.1 and
+// 2.10.4), so bytes such as the CESU-8 encoding of a surrogate are rejected
+// rather than copied into the value or replaced with U+FFFD.
+func (s *Lexer) invalidUTF8(b byte) (Token, *gqlerror.Error) {
+	return s.makeError(`Invalid character within String: "\x%02x".`, b)
 }
 
 func unhex(b string) (v rune, ok bool) {
