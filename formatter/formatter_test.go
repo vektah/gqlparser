@@ -423,6 +423,19 @@ func TestFormatter_DescriptionSurvivesReparse(t *testing.T) {
 					t.Fatalf("%v\n%s", gqlErr, queryBuf.String())
 				}
 
+				// FormatSchema writes the schema description on a path of its
+				// own, so the description has to survive that path too.
+				loaded, gqlErr := gqlparser.LoadSchema(&ast.Source{Input: schemaBuf.String()})
+				if gqlErr != nil {
+					t.Fatalf("%v\n%s", gqlErr, schemaBuf.String())
+				}
+				var loadedBuf bytes.Buffer
+				formatter.NewFormatter(&loadedBuf, opts...).FormatSchema(loaded)
+				reloaded, gqlErr := parser.ParseSchema(&ast.Source{Input: loadedBuf.String()})
+				if gqlErr != nil {
+					t.Fatalf("%v\n%s", gqlErr, loadedBuf.String())
+				}
+
 				directive := schema.Directives.ForName("tag")
 				object := schema.Definitions.ForName("Query")
 				field := object.Fields.ForName("field")
@@ -430,6 +443,7 @@ func TestFormatter_DescriptionSurvivesReparse(t *testing.T) {
 				operation := query.Operations.ForName("Q")
 				got := map[string]string{
 					"schema":             schema.Schema[0].Description,
+					"loaded schema":      reloaded.Schema[0].Description,
 					"directive":          directive.Description,
 					"directive argument": directive.Arguments.ForName("arg").Description,
 					"object":             object.Description,

@@ -1,0 +1,18 @@
+schema {
+	query: Query
+}
+type Query {
+	latestVirus: Virus
+	status: Subscription
+}
+type Virus {
+	name: String
+	mutations: [Mutation]
+}
+type Mutation {
+	name: String
+}
+enum Subscription {
+	ACTIVE
+	CANCELLED
+}

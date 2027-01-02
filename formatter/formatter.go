@@ -259,6 +259,7 @@ func (f *formatter) FormatSchema(schema *ast.Schema) {
 		if !inSchema {
 			inSchema = true
 
+			f.WriteDescription(schema.Description)
 			f.WriteWord("schema")
 
 			f.FormatDirectiveList(schema.SchemaDirectives)
@@ -268,9 +269,23 @@ func (f *formatter) FormatSchema(schema *ast.Schema) {
 		}
 	}
 
-	needSchema := (schema.Query != nil && schema.Query.Name != "Query") ||
-		(schema.Mutation != nil && schema.Mutation.Name != "Mutation") ||
-		(schema.Subscription != nil && schema.Subscription.Name != "Subscription")
+	// The definition can be omitted only when every root operation type has its
+	// default name, no other type uses one of those names, and the schema has no
+	// description. Otherwise the output loads as a different schema or not at all.
+	// https://spec.graphql.org/September2025/#sec-Root-Operation-Types
+	//
+	// rootIsImplied reports whether loading the output without the definition
+	// gives the same root, or still no root when root is nil.
+	rootIsImplied := func(root *ast.Definition, name string) bool {
+		if root == nil {
+			return schema.Types[name] == nil
+		}
+		return root.Name == name
+	}
+	needSchema := !rootIsImplied(schema.Query, "Query") ||
+		!rootIsImplied(schema.Mutation, "Mutation") ||
+		!rootIsImplied(schema.Subscription, "Subscription") ||
+		(schema.Description != "" && !f.omitDescription)
 
 	if needSchema && schema.Query != nil {
 		startSchema()
