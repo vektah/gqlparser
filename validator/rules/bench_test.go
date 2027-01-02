@@ -161,9 +161,11 @@ func BenchmarkFieldMerging(b *testing.B) {
 }
 
 // BenchmarkOverlappingFieldsCanBeMergedLargeDocuments measures the documents that make
-// comparing fields in pairs quadratic. Valid ones are proved in about linear time. Ones
-// with a conflict are compared in pairs and stop at the default limits, so their time is
-// bounded by the limits rather than by the square of their size.
+// comparing fields in pairs quadratic. Valid ones are proved in about linear time, except
+// fragments spreading one another under two aliases, which the prover gives up on when its
+// budget runs out and which are then compared in pairs. Ones with a conflict are compared
+// in pairs and stop at the default limits, so their time is bounded by the limits rather
+// than by the square of their size.
 func BenchmarkOverlappingFieldsCanBeMergedLargeDocuments(b *testing.B) {
 	schema := gqlparser.MustLoadSchema(&ast.Source{Input: overlapLimitsTestSchema})
 	ruleSet := rules.NewRules(rules.OverlappingFieldsCanBeMergedRule)
@@ -180,6 +182,7 @@ func BenchmarkOverlappingFieldsCanBeMergedLargeDocuments(b *testing.B) {
 		},
 		{"valid/distinct fragments", distinctFragments(4_000, "")},
 		{"valid/300 fragments spread together", fragmentsSpreadTogether(300, 10)},
+		{"valid/fragments spreading one another under two aliases", fragmentsUnderTwoAliases(60)},
 		{
 			"conflicting/repeated fields",
 			"{ object { " + strings.Repeat("scalar ", 8_000) + "} " + conflict + " }",

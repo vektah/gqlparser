@@ -27,9 +27,15 @@ func TestFieldMergeProverAgreesWithPairwise(t *testing.T) {
 	limits := rules.OverlappingFieldsCanBeMergedLimits{MaxComparisons: -1, MaxConflicts: -1}
 	// Proving every definition tests the prover. A threshold of 8 makes many documents
 	// cross it partway through a definition, which tests checking the start of a
-	// definition straight away and queuing the rest.
-	proveAll := rules.NewRules(rules.NewProvingOverlappingFieldsCanBeMergedRule(limits, 0))
-	proveFrom8 := rules.NewRules(rules.NewProvingOverlappingFieldsCanBeMergedRule(limits, 8))
+	// definition straight away and queuing the rest. A budget of one field per selection
+	// runs out partway through about a third of the documents, which tests giving up
+	// partway through a proof.
+	proveAll := rules.NewRules(rules.NewProvingOverlappingFieldsCanBeMergedRule(
+		limits, 0, rules.UnboundedWorkPerSelection))
+	proveFrom8 := rules.NewRules(rules.NewProvingOverlappingFieldsCanBeMergedRule(
+		limits, 8, rules.UnboundedWorkPerSelection))
+	proveOnLittleBudget := rules.NewRules(rules.NewProvingOverlappingFieldsCanBeMergedRule(
+		limits, 0, 1))
 	pairwise := rules.NewRules(rules.NewPairwiseOverlappingFieldsCanBeMergedRule(limits))
 
 	g := documentGenerator{schema: schema, rand: rand.New(rand.NewPCG(1, 2))}
@@ -39,6 +45,8 @@ func TestFieldMergeProverAgreesWithPairwise(t *testing.T) {
 		want := validate(t, schema, query, pairwise)
 		require.Equal(t, want, validate(t, schema, query, proveAll), "query:\n%s", query)
 		require.Equal(t, want, validate(t, schema, query, proveFrom8), "query:\n%s", query)
+		require.Equal(t, want, validate(t, schema, query, proveOnLittleBudget),
+			"query:\n%s", query)
 
 		doc, err := parser.ParseQuery(&ast.Source{Input: query})
 		require.NoError(t, err)

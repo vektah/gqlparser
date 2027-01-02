@@ -24,10 +24,10 @@ var OverlappingFieldsCanBeMergedRule = NewOverlappingFieldsCanBeMergedRule(
 const (
 	// defaultMaxOverlapComparisons is the default for
 	// OverlappingFieldsCanBeMergedLimits.MaxComparisons. Only definitions the prover
-	// cannot prove are compared in pairs, and those already fail validation, so this only
-	// decides how much work goes into finding their conflicts. The conflicting documents
-	// BenchmarkOverlappingFieldsCanBeMergedLargeDocuments measures reach it in 75 to
-	// 135 ms on an Apple M1 Pro.
+	// cannot prove are compared in pairs, and nearly all of those already fail validation,
+	// so this mostly decides how much work goes into finding their conflicts. The
+	// conflicting documents BenchmarkOverlappingFieldsCanBeMergedLargeDocuments measures
+	// reach it in 75 to 135 ms on an Apple M1 Pro.
 	defaultMaxOverlapComparisons = 1_000_000
 	// defaultMaxOverlapConflicts is the default for
 	// OverlappingFieldsCanBeMergedLimits.MaxConflicts. It matches the 100 errors at which
@@ -39,8 +39,11 @@ const (
 // comparing fields in pairs, which it does for the operations and fragment definitions it
 // cannot prove. Those are ones with a conflict, or with a field, type or fragment cycle
 // that other rules reject. Definitions too small to be worth proving are compared in pairs
-// too, at a cost of at most a few thousand comparisons, so the default limits never reject
-// a valid document; a MaxComparisons below a few thousand could. Comparing in pairs costs
+// too, at a cost of at most a few thousand comparisons, so the default limits do not
+// reject a valid document; a MaxComparisons below a few thousand could. The one exception
+// is a valid document that would cost the prover more than proofWorkPerSelection fields
+// merged per selection, such as one whose fragments spread one another under several
+// aliases, and that is also too large to compare in pairs. Comparing in pairs costs
 // the square of the document, and without limits a document of a few tens of kilobytes
 // with one conflict can take seconds to check and produce millions of errors.
 //
@@ -65,10 +68,11 @@ type OverlappingFieldsCanBeMergedLimits struct {
 // Rules.ReplaceRule.
 func NewOverlappingFieldsCanBeMergedRule(limits OverlappingFieldsCanBeMergedLimits) Rule {
 	return newOverlappingFieldsCanBeMergedRule(limits, proofStrategy{
-		newProver: func(schema *ast.Schema) rootProver {
-			return newFieldMergeProver(schema).provesNoConflicts
+		newProver: func(schema *ast.Schema, budget int) rootProver {
+			return newFieldMergeProver(schema, budget).provesNoConflicts
 		},
-		minSelections: minSelectionsToProve,
+		minSelections:    minSelectionsToProve,
+		workPerSelection: proofWorkPerSelection,
 	})
 }
 
@@ -80,14 +84,25 @@ func NewOverlappingFieldsCanBeMergedRule(limits OverlappingFieldsCanBeMergedLimi
 // many fragments together is quadratic in pairs even when they hold few fields.
 const minSelectionsToProve = 64
 
+// proofWorkPerSelection bounds the prover's work on a document: it may merge this many
+// fields for each selection in the document before answering "not proven". A fragment
+// reused under many different aliases costs about its size per selection, but then the
+// pairwise comparison the document falls back to is cheap, as no two of those fields share
+// a response name. Without a bound, fragments that spread one another under two aliases
+// cost 2^n for n fragments.
+const proofWorkPerSelection = 8
+
 // proofStrategy is how the rule decides whether to prove a definition before comparing its
 // fields in pairs.
 type proofStrategy struct {
-	// newProver makes the prover for a document.
-	newProver func(schema *ast.Schema) rootProver
+	// newProver makes the prover for a document, which may merge at most budget fields.
+	newProver func(schema *ast.Schema, budget int) rootProver
 	// minSelections is how many selections a definition needs before it is proved rather
 	// than compared in pairs straight away.
 	minSelections int
+	// workPerSelection is how many fields the prover may merge per selection in the
+	// document.
+	workPerSelection int
 }
 
 // rootProver reports whether it can prove that the fields within an operation or fragment
@@ -389,7 +404,7 @@ type overlappingFieldsCanBeMergedManager struct {
 	// strategy says when to prove a definition, and prove is the document's prover, made
 	// when the first definition large enough to prove is visited, since the schema is only
 	// known once the walk has started. One prover serves every definition, so its caches
-	// do too.
+	// and its budget do too.
 	strategy proofStrategy
 	prove    rootProver
 	// selections counts what the walker has visited since the last definition, which is
@@ -453,7 +468,8 @@ func (m *overlappingFieldsCanBeMergedManager) checkDefinition(
 	}
 
 	if m.prove == nil {
-		m.prove = m.strategy.newProver(walker.Schema)
+		budget := m.strategy.workPerSelection * countSelections(walker.Document)
+		m.prove = m.strategy.newProver(walker.Schema, budget)
 	}
 	if !m.prove(selectionSet) {
 		for _, q := range m.queued {
@@ -462,6 +478,32 @@ func (m *overlappingFieldsCanBeMergedManager) checkDefinition(
 		m.report(walker, addError, selectionSet, position)
 	}
 	m.queued = m.queued[:0]
+}
+
+// countSelections returns how many fields, inline fragments and fragment spreads doc holds,
+// counting each once: a fragment is counted where it is defined, not where it is spread.
+func countSelections(doc *ast.QueryDocument) int {
+	var count func(set ast.SelectionSet) int
+	count = func(set ast.SelectionSet) int {
+		n := len(set)
+		for _, selection := range set {
+			switch selection := selection.(type) {
+			case *ast.Field:
+				n += count(selection.SelectionSet)
+			case *ast.InlineFragment:
+				n += count(selection.SelectionSet)
+			}
+		}
+		return n
+	}
+	var n int
+	for _, operation := range doc.Operations {
+		n += count(operation.SelectionSet)
+	}
+	for _, fragment := range doc.Fragments {
+		n += count(fragment.SelectionSet)
+	}
+	return n
 }
 
 // report adds an error for each conflict within selectionSet. If the rule stops while

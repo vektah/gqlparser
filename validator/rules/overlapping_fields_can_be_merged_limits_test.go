@@ -51,6 +51,26 @@ func distinctFragments(n int, siblings string) string {
 	return b.String()
 }
 
+// fragmentsUnderTwoAliases returns n fragments P, each spreading the next under two
+// aliases with Q0 beside it under the first, and n fragments Q, each spreading the next
+// under two aliases. The document is valid and a few kilobytes, but the prover merges 2^n
+// different sets of selection sets for it unless its budget stops it.
+func fragmentsUnderTwoAliases(n int) string {
+	var b strings.Builder
+	b.WriteString("{ object { ...P0 } }\n")
+	for i := range n {
+		fmt.Fprintf(&b, "fragment P%d on Item { a: list { ...P%d ...Q0 } b: list { ...P%d } }\n",
+			i, i+1, i+1)
+	}
+	fmt.Fprintf(&b, "fragment P%d on Item { scalar }\n", n)
+	for i := range n {
+		fmt.Fprintf(&b, "fragment Q%d on Item { a: list { ...Q%d } b: list { ...Q%d } }\n",
+			i, i+1, i+1)
+	}
+	fmt.Fprintf(&b, "fragment Q%d on Item { scalar }\n", n)
+	return b.String()
+}
+
 func TestOverlappingFieldsCanBeMergedLimits(t *testing.T) {
 	schema := gqlparser.MustLoadSchema(&ast.Source{Input: overlapLimitsTestSchema})
 	cases := map[string]struct {
@@ -186,6 +206,15 @@ func TestDefaultRulesOverlappingFields(t *testing.T) {
 	}{
 		"valid": {
 			query: distinctFragments(2_000, ""),
+		},
+		// Without a budget for the prover, this does not finish.
+		"fragments spreading one another under two aliases": {
+			query: fragmentsUnderTwoAliases(60),
+		},
+		// The prover's budget grows with the document, so a large valid one is still
+		// proved rather than compared in pairs, which would stop at the comparison limit.
+		"30,000 repeated composite fields": {
+			query: "{ object { " + strings.Repeat("list { scalar } ", 30_000) + "} }",
 		},
 		"conflicting": {
 			query: distinctFragments(2_000, "other: object { scalar(a: 1) scalar(a: 2) }"),

@@ -147,3 +147,56 @@ func TestFieldMergeProver(t *testing.T) {
 		})
 	}
 }
+
+// TestFieldMergeProverBudget checks how the prover spends its budget across the
+// definitions of a document. The rule cannot show which definitions were proved: one left
+// unproved is compared in pairs, which reports the same errors.
+func TestFieldMergeProverBudget(t *testing.T) {
+	schema := gqlparser.MustLoadSchema(&ast.Source{Input: proofTestSchema})
+	// Proving A merges ten fields: person, the two pets and their two names, once for their
+	// shapes and once for their names and arguments. Proving B merges six.
+	const query = `
+		query A { person { pets { name } pets { name } } }
+		query B { dog { name name } }
+	`
+	cases := map[string]struct {
+		budget int
+		roots  []string
+		want   []bool
+	}{
+		"enough budget proves every definition": {
+			budget: 16,
+			roots:  []string{"A", "B"},
+			want:   []bool{true, true},
+		},
+		"too little budget does not prove": {
+			budget: 9,
+			roots:  []string{"A"},
+			want:   []bool{false},
+		},
+		"the definitions share the budget": {
+			budget: 15,
+			roots:  []string{"A", "B"},
+			want:   []bool{true, false},
+		},
+		"a proof is remembered and costs nothing": {
+			budget: 10,
+			roots:  []string{"A", "A"},
+			want:   []bool{true, true},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			doc, err := parser.ParseQuery(&ast.Source{Input: query})
+			require.NoError(t, err)
+			core.Walk(schema, doc, &core.Events{})
+
+			var roots []ast.SelectionSet
+			for _, root := range tc.roots {
+				roots = append(roots, doc.Operations.ForName(root).SelectionSet)
+			}
+			got := rules.ProvesNoConflictsWithBudget(schema, tc.budget, roots...)
+			require.Equal(t, tc.want, got)
+		})
+	}
+}
