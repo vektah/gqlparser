@@ -11,6 +11,7 @@ import (
 	"github.com/vektah/gqlparser/v2"
 	"github.com/vektah/gqlparser/v2/ast"
 	"github.com/vektah/gqlparser/v2/validator"
+	"github.com/vektah/gqlparser/v2/validator/rules"
 )
 
 func TestValidateVars(t *testing.T) {
@@ -1454,6 +1455,150 @@ func TestValidateVarsWithRules(t *testing.T) {
 			require.NoError(t, gerr)
 		})
 	})
+}
+
+func TestValidateVarsOneOf(t *testing.T) {
+	schema := gqlparser.MustLoadSchema(&ast.Source{Name: "vars.graphql", Input: `
+input Choice @oneOf { name: String, id: ID, tags: [String], nested: Choice }
+input Wrapper { choice: Choice, choices: [Choice] }
+type Query {
+  choice(value: Choice): Int
+  choices(value: [Choice]): Int
+  wrapper(value: Wrapper): Int
+}
+`})
+	const exactlyOneKey = "must specify exactly one key for OneOf Input Object Choice"
+
+	cases := map[string]struct {
+		definition string // of $v, "$v: Choice" when empty
+		field      string // that takes $v, "choice" when empty
+		variables  map[string]any
+		want       map[string]any
+		wantErr    string
+	}{
+		"one key": {
+			variables: map[string]any{"v": map[string]any{"name": "a"}},
+			want:      map[string]any{"v": map[string]any{"name": "a"}},
+		},
+		"one key beside __typename": {
+			variables: map[string]any{"v": map[string]any{"__typename": "Choice", "id": "1"}},
+			want:      map[string]any{"v": map[string]any{"__typename": "Choice", "id": "1"}},
+		},
+		"no key": {
+			variables: map[string]any{"v": map[string]any{}},
+			wantErr:   "input: variable.v " + exactlyOneKey,
+		},
+		"only __typename": {
+			variables: map[string]any{"v": map[string]any{"__typename": "Choice"}},
+			wantErr:   "input: variable.v " + exactlyOneKey,
+		},
+		"two keys": {
+			variables: map[string]any{"v": map[string]any{"name": "a", "id": "1"}},
+			wantErr:   "input: variable.v " + exactlyOneKey,
+		},
+		"two keys, one null": {
+			variables: map[string]any{"v": map[string]any{"name": "a", "id": nil}},
+			wantErr:   "input: variable.v " + exactlyOneKey,
+		},
+		// The keys are counted before their values are coerced.
+		"two keys with values of the wrong type": {
+			variables: map[string]any{"v": map[string]any{"name": 456, "id": true}},
+			wantErr:   "input: variable.v " + exactlyOneKey,
+		},
+		"null value": {
+			variables: map[string]any{"v": map[string]any{"name": nil}},
+			wantErr:   "input: variable.v.name cannot be null",
+		},
+		"nil pointer value": {
+			variables: map[string]any{"v": map[string]*string{"name": nil}},
+			wantErr:   "input: variable.v.name cannot be null",
+		},
+		"value of the wrong type": {
+			variables: map[string]any{"v": map[string]any{"name": 456}},
+			wantErr:   "input: variable.v.name cannot use int as String",
+		},
+		"unknown key": {
+			variables: map[string]any{"v": map[string]any{"name": "a", "other": "b"}},
+			wantErr:   "input: variable.v.other unknown field",
+		},
+		"list value with a null item": {
+			variables: map[string]any{"v": map[string]any{"tags": []any{nil}}},
+			want:      map[string]any{"v": map[string]any{"tags": []any{nil}}},
+		},
+		"nested one key": {
+			variables: map[string]any{"v": map[string]any{"nested": map[string]any{"id": "1"}}},
+			want:      map[string]any{"v": map[string]any{"nested": map[string]any{"id": "1"}}},
+		},
+		"nested null value": {
+			variables: map[string]any{"v": map[string]any{"nested": map[string]any{"id": nil}}},
+			wantErr:   "input: variable.v.nested.id cannot be null",
+		},
+		"null variable": {
+			variables: map[string]any{"v": nil},
+			want:      map[string]any{"v": nil},
+		},
+		"absent variable": {
+			want: map[string]any{},
+		},
+		"default": {
+			definition: `$v: Choice = {name: "a"}`,
+			want:       map[string]any{"v": map[string]any{"name": "a"}},
+		},
+		"list": {
+			definition: "$v: [Choice]",
+			field:      "choices",
+			variables:  map[string]any{"v": []any{map[string]any{"name": "a"}, nil}},
+			want:       map[string]any{"v": []any{map[string]any{"name": "a"}, nil}},
+		},
+		"list item without a key": {
+			definition: "$v: [Choice]",
+			field:      "choices",
+			variables:  map[string]any{"v": []any{map[string]any{"name": "a"}, map[string]any{}}},
+			wantErr:    "input: variable.v[1] " + exactlyOneKey,
+		},
+		"object coerced to a list": {
+			definition: "$v: [Choice]",
+			field:      "choices",
+			variables:  map[string]any{"v": map[string]any{"name": "a", "id": "1"}},
+			wantErr:    "input: variable.v[0] " + exactlyOneKey,
+		},
+		"field of another input object": {
+			definition: "$v: Wrapper",
+			field:      "wrapper",
+			variables:  map[string]any{"v": map[string]any{"choice": map[string]any{}}},
+			wantErr:    "input: variable.v.choice " + exactlyOneKey,
+		},
+		// The rule is for the OneOf input object only, not for the object that holds it.
+		"null fields of another input object": {
+			definition: "$v: Wrapper",
+			field:      "wrapper",
+			variables:  map[string]any{"v": map[string]any{"choice": nil, "choices": nil}},
+			want:       map[string]any{"v": map[string]any{"choice": nil, "choices": nil}},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			definition, field := "$v: Choice", "choice"
+			if tc.definition != "" {
+				definition = tc.definition
+			}
+			if tc.field != "" {
+				field = tc.field
+			}
+			q := gqlparser.MustLoadQueryWithRules(
+				schema,
+				"query("+definition+") { "+field+"(value: $v) }",
+				rules.NewDefaultRules(),
+			)
+			vars, err := validator.VariableValues(schema, q.Operations.ForName(""), tc.variables)
+			if tc.wantErr != "" {
+				require.EqualError(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, vars)
+		})
+	}
 }
 
 func mustReadFile(name string) string {
