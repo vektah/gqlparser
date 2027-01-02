@@ -1,0 +1,12 @@
+type BlankLines {
+	first: String
+	block: String
+}
+type ControlCharacters {
+	space: String
+	bell: String
+}
+type Indented {
+	field(arg: String): String
+	block: String
+}
