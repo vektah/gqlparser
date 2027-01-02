@@ -1,0 +1,7 @@
+query Q ($a: Int = 1, $b: Int) {
+ scalar(x: 1, y: 2)
+ variable(x: $b)
+ list(x: [1,2])
+ object(x: {y:1})
+ directive @d(x: "s")
+}

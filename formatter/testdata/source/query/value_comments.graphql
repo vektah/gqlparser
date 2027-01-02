@@ -1,0 +1,19 @@
+query Q(
+  $a: Int = # default value
+    1
+  $b: Int
+) {
+  scalar(
+    x: # scalar
+      1
+    y: 2
+  )
+  variable(x: # variable
+    $b)
+  list(x: # list
+    [1, 2])
+  object(x: # object
+    { y: 1 })
+  directive @d(x: # directive argument
+    "s")
+}

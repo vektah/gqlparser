@@ -269,6 +269,7 @@ func (p *parser) parseFragmentName() string {
 
 func (p *parser) parseValueLiteral(isConst bool) *Value {
 	token := p.peek()
+	comment := p.comment
 
 	var kind ValueKind
 	switch token.Kind {
@@ -283,7 +284,7 @@ func (p *parser) parseValueLiteral(isConst bool) *Value {
 		}
 		return &Value{
 			Position: &token.Pos,
-			Comment:  p.comment,
+			Comment:  comment,
 			Raw:      p.parseVariable(),
 			Kind:     Variable,
 		}
@@ -311,7 +312,7 @@ func (p *parser) parseValueLiteral(isConst bool) *Value {
 
 	p.next()
 
-	return &Value{Position: &token.Pos, Comment: p.comment, Raw: token.Value, Kind: kind}
+	return &Value{Position: &token.Pos, Comment: comment, Raw: token.Value, Kind: kind}
 }
 
 func (p *parser) parseList(isConst bool) *Value {
