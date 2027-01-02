@@ -94,3 +94,10 @@ func TestPath_UnmarshalJSON(t *testing.T) {
 		})
 	}
 }
+
+func TestPath_UnmarshalJSONRejectsNonIntegerIndex(t *testing.T) {
+	for _, value := range []string{`["a",1.5]`, `["a",-1]`, `["a",1e100]`} {
+		var path Path
+		require.Error(t, json.Unmarshal([]byte(value), &path), value)
+	}
+}

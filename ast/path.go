@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
+	"strconv"
 )
 
 var _ json.Unmarshaler = (*Path)(nil)
@@ -55,6 +57,11 @@ func (path *Path) UnmarshalJSON(b []byte) error {
 		case int:
 			*path = append(*path, PathIndex(v))
 		case float64:
+			// A path index is a non-negative integer; do not silently
+			// truncate a fractional or out-of-range JSON number.
+			if v < 0 || v != math.Trunc(v) || v >= math.Ldexp(1, strconv.IntSize-1) {
+				return fmt.Errorf("invalid path index: %v", v)
+			}
 			*path = append(*path, PathIndex(int(v)))
 		default:
 			return fmt.Errorf("unknown path element type: %T", v)
