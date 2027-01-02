@@ -1,8 +1,11 @@
 package proptest
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"pgregory.net/rapid"
 
@@ -154,4 +157,79 @@ func genArgument() *rapid.Generator[[2]string] {
 		}).Draw(t, "argumentValue")
 		return [2]string{name, value}
 	})
+}
+
+// TestFormatDescriptionRoundTrips checks that a description survives formatting: parsing the
+// formatted output gives back the description the schema held, with invalid UTF-8 replaced by
+// U+FFFD, which GraphQL has no other way to spell.
+//
+// A block string cannot hold every string. Its value drops blank first and last lines and the
+// indentation its lines share, and reads a carriage return as a line break, so the formatter
+// has to notice when to write a quoted string instead. The formatter's own tests list the
+// descriptions someone thought of; this draws the ones nobody did, on a type, a field and an
+// argument, which the formatter indents and lays out differently.
+func TestFormatDescriptionRoundTrips(t *testing.T) {
+	options := map[string][]formatter.FormatterOption{
+		"default":     nil,
+		"spaceIndent": {formatter.WithIndent(" ")},
+		"comments":    {formatter.WithComments()},
+		"compacted":   {formatter.WithCompacted()},
+	}
+	names := slices.Sorted(maps.Keys(options))
+
+	rapid.Check(t, func(t *rapid.T) {
+		description := genDescription().Draw(t, "description")
+		name := rapid.SampledFrom(names).Draw(t, "options")
+
+		doc := &ast.SchemaDocument{Definitions: ast.DefinitionList{{
+			Kind:        ast.Object,
+			Name:        "Query",
+			Description: description,
+			Fields: ast.FieldList{{
+				Name:        "field",
+				Description: description,
+				Type:        ast.NamedType("String", nil),
+				Arguments: ast.ArgumentDefinitionList{{
+					Name:        "arg",
+					Description: description,
+					Type:        ast.NamedType("String", nil),
+				}},
+			}},
+		}}}
+
+		var buf strings.Builder
+		formatter.NewFormatter(&buf, options[name]...).FormatSchemaDocument(doc)
+		out := buf.String()
+		reparsed, err := parser.ParseSchema(&ast.Source{Name: "property.graphql", Input: out})
+		if err != nil {
+			t.Fatalf("parsing\n%s\nfailed: %s", out, err)
+		}
+
+		want := strings.ToValidUTF8(description, string(utf8.RuneError))
+		object := reparsed.Definitions.ForName("Query")
+		field := object.Fields.ForName("field")
+		reparsedDescriptions := map[string]string{
+			"type":     object.Description,
+			"field":    field.Description,
+			"argument": field.Arguments.ForName("arg").Description,
+		}
+		for place, got := range reparsedDescriptions {
+			if got != want {
+				t.Fatalf("%s description is %q, want %q\n%s", place, got, want, out)
+			}
+		}
+	})
+}
+
+// genDescription draws any string, leaning on the characters a block string treats
+// specially, which rapid.String alone reaches too rarely to find a blank last line or
+// indentation on every line: spaces, tabs, line breaks, quotes, backslashes and control
+// characters. Raw bytes cover invalid UTF-8.
+func genDescription() *rapid.Generator[string] {
+	special := rapid.SampledFrom([]rune{'a', 'b', ' ', '\t', '\n', '\r', '"', '\\', 0x07, 0x7f})
+	return rapid.OneOf(
+		rapid.String(),
+		rapid.StringOf(special),
+		rapid.Map(rapid.SliceOf(rapid.Byte()), func(b []byte) string { return string(b) }),
+	)
 }
