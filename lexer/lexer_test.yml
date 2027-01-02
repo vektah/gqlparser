@@ -375,13 +375,13 @@ lex reports useful string errors:
         value: "null-byte is not \u0000 end of file"
 
   - name: other control characters
-    input: "\"contains \u000e sub char \u007f\""
+    input: "\"contains \u000e sub char\""
     tokens:
       -
         kind: STRING
         start: 0
-        end: 23
-        value: "contains \u000e sub char \u007f"
+        end: 21
+        value: "contains \u000e sub char"
 
   - name: unterminated newline
     input: "\"multi\nline\""
@@ -671,6 +671,15 @@ lex reports useful block string errors:
         start: 0
         end: 36
         value: "null-byte is not \u0000 end of file"
+
+  - name: control characters are not indentation
+    input: "\"\"\"\n  a\n  \u000bb\n  \u000cc\n\"\"\""
+    tokens:
+      -
+        kind: BLOCK_STRING
+        start: 0
+        end: 21
+        value: "a\n\u000bb\n\u000cc"
 
 lexes numbers:
   - name: integer

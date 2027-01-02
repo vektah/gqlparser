@@ -211,8 +211,11 @@ func (f *formatter) WriteDescription(s string) *formatter {
 //   - a first or last line that is empty or only spaces and tabs;
 //   - indentation on every line that has text: it is removed together with
 //     the indentation the formatter adds;
-//   - a carriage return, or another control character below U+0020 the
-//     lexer rejects.
+//   - a carriage return, which is read as "\n".
+//
+// It also refuses other control characters below U+0020. The lexer accepts
+// them in a block string, but a block string has no escapes, so they would
+// be written raw; a quoted string escapes them and keeps them visible.
 func fitsBlockString(s string) bool {
 	flushLeft := false
 	lineStart := 0
