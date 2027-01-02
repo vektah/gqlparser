@@ -4,33 +4,51 @@ import (
 	"encoding/json"
 )
 
+// UnmarshalSelectionSet decodes a JSON array of selections, as json.Marshal
+// writes a SelectionSet. JSON null decodes to a nil SelectionSet.
+//
+// The JSON of a selection does not name its kind, so the keys decide it:
+// only an inline fragment has "TypeCondition", and of the other two only a
+// field has "Alias", "Arguments" or "SelectionSet". An object with none of
+// these keys is a fragment spread.
 func UnmarshalSelectionSet(b []byte) (SelectionSet, error) {
 	var tmp []json.RawMessage
 
 	if err := json.Unmarshal(b, &tmp); err != nil {
 		return nil, err
 	}
+	if tmp == nil {
+		return nil, nil
+	}
 
-	result := make([]Selection, 0)
+	result := make([]Selection, 0, len(tmp))
 	for _, item := range tmp {
-		var field Field
-		if err := json.Unmarshal(item, &field); err == nil {
-			result = append(result, &field)
-			continue
+		var keys map[string]json.RawMessage
+		if err := json.Unmarshal(item, &keys); err != nil {
+			return nil, err
 		}
-		var fragmentSpread FragmentSpread
-		if err := json.Unmarshal(item, &fragmentSpread); err == nil {
-			result = append(result, &fragmentSpread)
-			continue
+
+		var selection Selection
+		switch {
+		case hasKey(keys, "TypeCondition"):
+			selection = &InlineFragment{}
+		case hasKey(keys, "Alias"), hasKey(keys, "Arguments"), hasKey(keys, "SelectionSet"):
+			selection = &Field{}
+		default:
+			selection = &FragmentSpread{}
 		}
-		var inlineFragment InlineFragment
-		if err := json.Unmarshal(item, &inlineFragment); err == nil {
-			result = append(result, &inlineFragment)
-			continue
+		if err := json.Unmarshal(item, selection); err != nil {
+			return nil, err
 		}
+		result = append(result, selection)
 	}
 
 	return result, nil
+}
+
+func hasKey(keys map[string]json.RawMessage, key string) bool {
+	_, ok := keys[key]
+	return ok
 }
 
 func (f *FragmentDefinition) UnmarshalJSON(b []byte) error {
@@ -40,6 +58,16 @@ func (f *FragmentDefinition) UnmarshalJSON(b []byte) error {
 	}
 	for k := range tmp {
 		switch k {
+		case "Description":
+			err := json.Unmarshal(tmp[k], &f.Description)
+			if err != nil {
+				return err
+			}
+		case "Comment":
+			err := json.Unmarshal(tmp[k], &f.Comment)
+			if err != nil {
+				return err
+			}
 		case "Name":
 			err := json.Unmarshal(tmp[k], &f.Name)
 			if err != nil {
@@ -88,6 +116,11 @@ func (f *InlineFragment) UnmarshalJSON(b []byte) error {
 	}
 	for k := range tmp {
 		switch k {
+		case "Comment":
+			err := json.Unmarshal(tmp[k], &f.Comment)
+			if err != nil {
+				return err
+			}
 		case "TypeCondition":
 			err := json.Unmarshal(tmp[k], &f.TypeCondition)
 			if err != nil {
@@ -126,6 +159,16 @@ func (f *OperationDefinition) UnmarshalJSON(b []byte) error {
 	}
 	for k := range tmp {
 		switch k {
+		case "Description":
+			err := json.Unmarshal(tmp[k], &f.Description)
+			if err != nil {
+				return err
+			}
+		case "Comment":
+			err := json.Unmarshal(tmp[k], &f.Comment)
+			if err != nil {
+				return err
+			}
 		case "Operation":
 			err := json.Unmarshal(tmp[k], &f.Operation)
 			if err != nil {
@@ -169,6 +212,11 @@ func (f *Field) UnmarshalJSON(b []byte) error {
 	}
 	for k := range tmp {
 		switch k {
+		case "Comment":
+			err := json.Unmarshal(tmp[k], &f.Comment)
+			if err != nil {
+				return err
+			}
 		case "Alias":
 			err := json.Unmarshal(tmp[k], &f.Alias)
 			if err != nil {
