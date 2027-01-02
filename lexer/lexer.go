@@ -346,6 +346,9 @@ func (s *Lexer) readString() (Token, error) {
 			// skip unicode overhead if we are in the ascii range
 			if r >= 127 {
 				char, w = utf8.DecodeRuneInString(s.Input[s.end:])
+				if char == utf8.RuneError && w == 1 {
+					return s.invalidUTF8(r)
+				}
 			}
 			s.end += w
 			s.endRunes++
@@ -403,7 +406,9 @@ func (s *Lexer) readString() (Token, error) {
 					continue
 				}
 
-				if s.end+6 >= inputLen {
+				// An escape that ends the input is read like any other, so the
+				// loop then reports the missing closing quote.
+				if s.end+6 > inputLen {
 					s.end++
 					s.endRunes++
 					return s.makeError("Invalid character escape sequence: \\%s.", s.Input[s.end:])
@@ -418,19 +423,17 @@ func (s *Lexer) readString() (Token, error) {
 						s.Input[s.end:s.end+5],
 					)
 				}
-				s.end += 6
-				s.endRunes += 6
-				// A leading surrogate followed by an escaped trailing surrogate
-				// is one code point, as in JSON.
-				if r >= 0xD800 && r < 0xDC00 && s.end+6 < inputLen {
-					next := s.Input[s.end : s.end+6]
-					r2, ok := unhex(next[2:])
-					if next[:2] == `\u` && ok && r2 >= 0xDC00 && r2 <= 0xDFFF {
-						r = utf16.DecodeRune(r, r2)
-						s.end += 6
-						s.endRunes += 6
-					}
+				r, n, ok := pairSurrogate(r, s.Input[s.end+6:])
+				if !ok {
+					s.end++
+					s.endRunes++
+					return s.makeError(
+						"Invalid character escape sequence: \\%s.",
+						s.Input[s.end:s.end+5],
+					)
 				}
+				s.end += 6 + n
+				s.endRunes += 6 + n
 				buf.WriteRune(r)
 			} else {
 				switch escape {
@@ -516,6 +519,9 @@ func (s *Lexer) readBlockString() (Token, error) {
 			// skip unicode overhead if we are in the ascii range
 			if r >= 127 {
 				char, w = utf8.DecodeRuneInString(s.Input[s.end:])
+				if char == utf8.RuneError && w == 1 {
+					return s.invalidUTF8(r)
+				}
 			}
 			s.end += w
 			s.endRunes++
@@ -528,6 +534,14 @@ func (s *Lexer) readBlockString() (Token, error) {
 	}
 
 	return s.makeError("Unterminated string.")
+}
+
+// invalidUTF8 reports the byte b at the cursor, which does not begin a valid
+// UTF-8 sequence. A string holds Unicode scalar values only (spec 2.1 and
+// 2.10.4), so bytes such as the CESU-8 encoding of a surrogate are rejected
+// rather than copied into the value or replaced with U+FFFD.
+func (s *Lexer) invalidUTF8(b byte) (Token, *gqlerror.Error) {
+	return s.makeError(`Invalid character within String: "\x%02x".`, b)
 }
 
 func unhex(b string) (v rune, ok bool) {
@@ -553,6 +567,27 @@ func hexDigit(c byte) (d rune, ok bool) {
 	default:
 		return 0, false
 	}
+}
+
+// pairSurrogate completes the code point of a fixed-width unicode escape
+// whose four hex digits are r. rest is the input after the escape. A leading
+// surrogate followed by an escaped trailing surrogate is one code point, as in
+// JSON, and n is the number of bytes of rest that the trailing escape takes.
+// It returns false for any other surrogate: an unpaired surrogate is not a
+// Unicode scalar value, so it has no valid encoding, and the spec requires the
+// escape to name one (2.10.4). Writing it would quietly turn it into U+FFFD.
+func pairSurrogate(r rune, rest string) (v rune, n int, ok bool) {
+	if !utf16.IsSurrogate(r) {
+		return r, 0, true
+	}
+	if r >= 0xDC00 || len(rest) < 6 || rest[:2] != `\u` {
+		return 0, 0, false
+	}
+	r2, ok := unhex(rest[2:6])
+	if !ok || r2 < 0xDC00 || r2 > 0xDFFF {
+		return 0, 0, false
+	}
+	return utf16.DecodeRune(r, r2), 6, true
 }
 
 // maxBracedDigits caps the digits of a braced unicode escape, leading zeros

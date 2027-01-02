@@ -247,41 +247,35 @@ lexes strings:
         end: 16
         value: "a\U0001F600b"
 
+  - name: unicode lone surrogate ending the string
+    input: '"\uD800"'
+    error:
+      message: 'Invalid character escape sequence: \uD800.'
+      locations: [{ line: 1, column: 3 }]
+
   - name: unicode lone leading surrogate
     input: '"\uD83Da"'
-    tokens:
-      -
-        kind: STRING
-        start: 0
-        end: 9
-        value: "\uFFFDa"
+    error:
+      message: 'Invalid character escape sequence: \uD83D.'
+      locations: [{ line: 1, column: 3 }]
 
   - name: unicode lone trailing surrogate
     input: '"\uDE00\uD83D"'
-    tokens:
-      -
-        kind: STRING
-        start: 0
-        end: 14
-        value: "\uFFFD\uFFFD"
+    error:
+      message: 'Invalid character escape sequence: \uDE00.'
+      locations: [{ line: 1, column: 3 }]
 
   - name: unicode two trailing surrogates
     input: '"\uDE00\uDE00"'
-    tokens:
-      -
-        kind: STRING
-        start: 0
-        end: 14
-        value: "\uFFFD\uFFFD"
+    error:
+      message: 'Invalid character escape sequence: \uDE00.'
+      locations: [{ line: 1, column: 3 }]
 
   - name: unicode leading surrogate before a non-surrogate escape
     input: '"\uD83D\u0041"'
-    tokens:
-      -
-        kind: STRING
-        start: 0
-        end: 14
-        value: "\uFFFDA"
+    error:
+      message: 'Invalid character escape sequence: \uD83D.'
+      locations: [{ line: 1, column: 3 }]
 
   - name: braced unicode
     input: '"\u{1F600}"'
@@ -376,6 +370,18 @@ lex reports useful string errors:
     error:
       message: 'Unterminated string.'
       locations: [{ line: 1, column: 7 }]
+
+  - name: unicode escape ending the input
+    input: '"\u0041'
+    error:
+      message: 'Unterminated string.'
+      locations: [{ line: 1, column: 8 }]
+
+  - name: unicode surrogate pair ending the input
+    input: '"\uD83D\uDE00'
+    error:
+      message: 'Unterminated string.'
+      locations: [{ line: 1, column: 14 }]
 
   - name: bad escape character
     input: '"bad \z esc"'
@@ -509,6 +515,15 @@ lexes block strings:
         start: 0
         end: 31
         value: 'contains """ triplequote'
+
+  - name: does not process escapes
+    input: '"""\uD800"""'
+    tokens:
+      -
+        kind: BLOCK_STRING
+        start: 0
+        end: 12
+        value: '\uD800'
 
   - name: closes at first triplequote
     input: '"""x""""tail"'
