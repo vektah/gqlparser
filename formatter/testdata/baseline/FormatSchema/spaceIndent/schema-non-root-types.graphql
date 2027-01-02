@@ -6,6 +6,11 @@ type Mutation {
 }
 type Query {
  latestVirus: Virus
+ status: Subscription
+}
+enum Subscription {
+ ACTIVE
+ CANCELLED
 }
 type Virus {
  name: String

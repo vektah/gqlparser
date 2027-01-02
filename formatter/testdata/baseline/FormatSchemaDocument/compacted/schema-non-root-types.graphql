@@ -3,6 +3,7 @@ schema {
 }
 type Query {
 	latestVirus: Virus
+	status: Subscription
 }
 type Virus {
 	name: String
@@ -10,4 +11,8 @@ type Virus {
 }
 type Mutation {
 	name: String
+}
+enum Subscription {
+	ACTIVE
+	CANCELLED
 }

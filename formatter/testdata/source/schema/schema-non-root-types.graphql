@@ -1,0 +1,21 @@
+schema {
+	query: Query
+}
+type Query {
+	latestVirus: Virus
+	status: Subscription
+}
+type Virus {
+	name: String
+	mutations: [Mutation]
+}
+# These are not root types, so FormatSchema() has to keep the schema
+# definition. Without it, Mutation would become the mutation root, and the
+# output would not load, as the subscription root must be an object.
+type Mutation {
+	name: String
+}
+enum Subscription {
+	ACTIVE
+	CANCELLED
+}
