@@ -8,8 +8,9 @@ import (
 )
 
 // fieldMergeProver proves that a selection set has no fields that cannot be merged, in time
-// roughly linear in the document, so that OverlappingFieldsCanBeMergedRule only has to run
-// its pairwise comparison, which is quadratic, on documents it cannot prove.
+// linear in the document, since it has a budget proportional to the document's size, so
+// that OverlappingFieldsCanBeMergedRule only has to run its pairwise comparison, which is
+// quadratic, on documents it cannot prove.
 //
 // It adapts the algorithm XING published as "GraphQL Overlapping Fields Can Be Merged Fast",
 // which Sangria implements. Instead of comparing every pair of fields that share a response
@@ -25,8 +26,9 @@ import (
 //     it, plus every field under an interface or union.
 //
 // It only ever proves: false means "not proven", and covers documents it does not handle,
-// such as fields the walker could not resolve and fragment cycles, as well as real
-// conflicts. The pairwise rule decides those and writes their errors.
+// such as fields the walker could not resolve and fragment cycles, documents that would
+// cost more than their budget to prove, as well as real conflicts. The pairwise rule
+// decides those and writes their errors, within its own limits.
 type fieldMergeProver struct {
 	schema *ast.Schema
 	// ids numbers the selection sets the prover has seen, so that a set of them has a
@@ -34,9 +36,15 @@ type fieldMergeProver struct {
 	ids map[selectionSetKey]int
 	// shapes and merges hold, per set of selection sets merged together, the result of
 	// sameShape and canMerge. Without them, a fragment reached through two aliased fields
-	// in each of n nested fragments is checked 2^n times.
+	// in each of n nested fragments is checked 2^n times. They do not bound the work on
+	// their own: fragments that spread one another under two aliases, one of them with
+	// another fragment beside it, merge 2^n different sets, so the budget does.
 	shapes map[string]proofState
 	merges map[string]proofState
+	// budget is how many more fields the prover may merge for the document. It is one
+	// budget for the whole document rather than one per definition, since every fragment
+	// definition is proved on its own and may reach most of the document.
+	budget int
 }
 
 // proofState is how far proving a set of selection sets has got. The zero value means it
@@ -49,12 +57,14 @@ const (
 	proofFails
 )
 
-func newFieldMergeProver(schema *ast.Schema) *fieldMergeProver {
+// newFieldMergeProver returns a prover for one document that merges at most budget fields.
+func newFieldMergeProver(schema *ast.Schema, budget int) *fieldMergeProver {
 	return &fieldMergeProver{
 		schema: schema,
 		ids:    make(map[selectionSetKey]int),
 		shapes: make(map[string]proofState),
 		merges: make(map[string]proofState),
+		budget: budget,
 	}
 }
 
@@ -63,10 +73,24 @@ func newFieldMergeProver(schema *ast.Schema) *fieldMergeProver {
 //
 // Requires: the walker has annotated root and the fragments it reaches.
 // Ensures:  returns true only if the pairwise rule finds no conflict within root or within
-// any selection set nested in it.
+// any selection set nested in it. Returns false if proving it would take more of the
+// budget than is left.
 func (p *fieldMergeProver) provesNoConflicts(root ast.SelectionSet) bool {
 	sets := []ast.SelectionSet{root}
 	return p.canMerge(sets) && p.sameShape(sets)
+}
+
+// spend charges n merged fields against the budget.
+//
+// Requires: n >= 0.
+// Ensures:  returns true and charges n if that much budget is left; otherwise returns
+// false and charges nothing.
+func (p *fieldMergeProver) spend(n int) bool {
+	if n > p.budget {
+		return false
+	}
+	p.budget -= n
+	return true
 }
 
 // sameShape reports whether every group of fields merged from sets, and every group merged
@@ -74,7 +98,7 @@ func (p *fieldMergeProver) provesNoConflicts(root ast.SelectionSet) bool {
 func (p *fieldMergeProver) sameShape(sets []ast.SelectionSet) bool {
 	return p.memo(p.shapes, sets, func() bool {
 		for _, group := range collectFieldGroups(sets) {
-			if !p.resolved(group) {
+			if !p.spend(len(group)) || !p.resolved(group) {
 				return false
 			}
 			first := group[0].Definition.Type
@@ -97,7 +121,7 @@ func (p *fieldMergeProver) sameShape(sets []ast.SelectionSet) bool {
 func (p *fieldMergeProver) canMerge(sets []ast.SelectionSet) bool {
 	return p.memo(p.merges, sets, func() bool {
 		for _, group := range collectFieldGroups(sets) {
-			if !p.resolved(group) {
+			if !p.spend(len(group)) || !p.resolved(group) {
 				return false
 			}
 			for _, partition := range partitionByParent(group) {
@@ -120,7 +144,9 @@ func (p *fieldMergeProver) canMerge(sets []ast.SelectionSet) bool {
 
 // memo returns the cached result of prove for sets, computing it the first time. Meeting
 // sets again while proving them means a fragment cycle, which is answered as not proven:
-// NoFragmentCyclesRule reports it, and the pairwise rule decides the rest.
+// NoFragmentCyclesRule reports it, and the pairwise rule decides the rest. A set given up on
+// for lack of budget is remembered as not proven, which is what proving it again would give:
+// it would reach the same charge with no more budget, since the budget only shrinks.
 func (p *fieldMergeProver) memo(
 	cache map[string]proofState,
 	sets []ast.SelectionSet,
