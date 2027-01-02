@@ -63,6 +63,18 @@ func TestReadToken_invalidUTF8(t *testing.T) {
 			message: `Invalid character within Comment: "\xed".`,
 			loc:     gqlerror.Location{Line: 1, Column: 3},
 		},
+		{
+			name:    "comment lone continuation byte",
+			input:   "# a\x80b\n{ f }",
+			message: `Invalid character within Comment: "\x80".`,
+			loc:     gqlerror.Location{Line: 1, Column: 4},
+		},
+		{
+			name:    "comment truncated sequence",
+			input:   "# ok\xe2\x82\n{ f }",
+			message: `Invalid character within Comment: "\xe2".`,
+			loc:     gqlerror.Location{Line: 1, Column: 5},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
